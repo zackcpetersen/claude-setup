@@ -117,6 +117,83 @@ class ApplyEvents(unittest.TestCase):
         self.assertEqual(w, {"person": "Ana", "what": "Review on the PR", "project_id": "billing-migration",
                              "since": DAY, "nudge_due": "2026-01-19", "link": link})
 
+    # ---------- bare links and pins ----------
+
+    DM = "https://acme.slack.com/archives/D0DM0001"
+
+    def test_two_asks_on_one_dm_link_both_land(self):
+        self.log(ev(1, "needs-you", "billing-migration", "Pick an owner", links=[self.DM]),
+                 ev(2, "needs-you", "billing-migration", "Pick a day", links=[self.DM]))
+        r = self.run_apply()
+        self.assertIn("applied 2, skipped 0", r.stdout)
+        self.assertEqual([a["ask"] for a in self.project()["needs_me"]], ["Pick a cutover day", "Pick an owner", "Pick a day"])
+
+    def test_two_waits_on_one_dm_link_both_land(self):
+        self.log(ev(1, "waiting-on", "billing-migration", "Ana sends the file", links=[self.DM], fields={"who": "Ana"}),
+                 ev(2, "waiting-on", "billing-migration", "Ana picks a day", links=[self.DM], fields={"who": "Ana"}))
+        self.assertIn("applied 2, skipped 0", self.run_apply().stdout)
+
+    def test_clear_by_dm_link_still_clears(self):
+        self.log(ev(1, "needs-you", "billing-migration", "Pick an owner", links=[self.DM]))
+        self.run_apply()
+        self.log(ev(2, "cleared", "billing-migration", "Ana answered", links=[self.DM]))
+        r = self.run_apply()
+        self.assertIn("applied 1", r.stdout)
+        self.assertEqual([a["ask"] for a in self.project()["needs_me"]], ["Pick a cutover day"])
+
+    def test_named_clear_removes_only_its_ask_on_a_shared_dm(self):
+        first = ev(1, "needs-you", "billing-migration", "Pick an owner", links=[self.DM])
+        self.log(first, ev(2, "needs-you", "billing-migration", "Pick a day", links=[self.DM]))
+        self.run_apply()
+        self.log(ev(3, "cleared", "billing-migration", "Owner picked", fields={"clears": first["id"]}))
+        r = self.run_apply()
+        self.assertIn("applied 1, skipped 0", r.stdout)
+        self.assertEqual([a["ask"] for a in self.project()["needs_me"]], ["Pick a cutover day", "Pick a day"])
+
+    def test_named_clear_in_one_batch_skips_only_its_ask(self):
+        first = ev(1, "needs-you", "billing-migration", "Pick an owner", links=[self.DM])
+        self.log(first, ev(2, "needs-you", "billing-migration", "Pick a day", links=[self.DM]),
+                 ev(3, "cleared", "billing-migration", "Owner picked", fields={"clears": first["id"]}))
+        r = self.run_apply()
+        self.assertIn("applied 1, skipped 2", r.stdout)
+        self.assertEqual([a["ask"] for a in self.project()["needs_me"]], ["Pick a cutover day", "Pick a day"])
+
+    def test_pin_field_reads_the_same_truthy_words_as_inbox(self):
+        for n, word in enumerate(("yes", "on", 1, "true"), 1):
+            self.log(ev(n, "needs-you", "billing-migration", f"Ask {word}", fields={"pin": word}))
+        self.log(ev(9, "needs-you", "billing-migration", "Ask no", fields={"pin": "no"}))
+        self.run_apply()
+        got = {a["ask"]: bool(a.get("pin")) for a in self.project()["needs_me"]}
+        self.assertEqual(got, {"Pick a cutover day": False, "Ask yes": True, "Ask on": True, "Ask 1": True,
+                               "Ask true": True, "Ask no": False})
+
+    def test_needs_you_pin_field_sets_pin(self):
+        e = ev(1, "needs-you", "billing-migration", "Sign the form", fields={"pin": True})
+        self.log(e)
+        self.run_apply()
+        ask = self.project()["needs_me"][-1]
+        self.assertEqual((ask["ask"], ask["pin"], ask["pinned_at"]), ("Sign the form", True, e["ts"]))
+
+    def test_needs_you_pin_on_existing_ask(self):
+        self.log(ev(1, "needs-you", "billing-migration", "Pick a cutover day", fields={"pin": True}))
+        r = self.run_apply()
+        self.assertIn("applied 1, skipped 0", r.stdout)
+        self.assertTrue(self.project()["needs_me"][0]["pin"])
+        self.log(ev(2, "needs-you", "billing-migration", "Pick a cutover day", fields={"pin": False}))
+        r = self.run_apply()
+        self.assertIn("applied 1, skipped 0", r.stdout)
+        self.assertNotIn("pin", self.project()["needs_me"][0])
+        self.assertNotIn("pinned_at", self.project()["needs_me"][0])
+
+    def test_pin_event_prefers_text_match(self):
+        pr = "https://github.com/owner/repo/pull/12"
+        d = self.data()
+        d["projects"][0]["needs_me"] = [{"ask": "Review PR 12", "link": pr}, {"ask": "Merge PR 12", "link": pr}]
+        self.write(d)
+        self.log(ev(1, "needs-you", "billing-migration", "Merge PR 12", links=[pr], fields={"pin": True}))
+        self.run_apply()
+        self.assertEqual([bool(a.get("pin")) for a in self.project()["needs_me"]], [False, True])
+
     def test_cleared_by_link_by_id_and_oneoff(self):
         link = "https://github.com/owner/repo/pull/12"
         ask = ev(1, "needs-you", "billing-migration", "Approve it", links=[link + "#discussion"])
@@ -177,14 +254,20 @@ class ApplyEvents(unittest.TestCase):
                  ev(3, "needs-you", "billing-migration", "Ask", links=["https://example.com/a"]),
                  ev(4, "waiting-on", "billing-migration", "Wait", fields={"who": "Bo"}),
                  ev(5, "job-progress", "billing-migration", "Export moved", fields={"job": "Export", "done": 1}),
-                 ev(6, "job-done", "billing-migration", "Export done", fields={"job": "Export"}))
-        self.run_apply()
+                 ev(6, "job-done", "billing-migration", "Export done", fields={"job": "Export"}),
+                 ev(7, "needs-you", "billing-migration", "Ask", fields={"pin": True}))
+        r = self.run_apply()
+        self.assertIn("applied 7, skipped 0", r.stdout)
         first = self.data()
         self.assertEqual([r["text"] for r in first["projects"][0]["recent_progress"]].count("Finished Export"), 1)
+        ask = next(a for a in first["projects"][0]["needs_me"] if a["ask"] == "Ask")
+        self.assertEqual((ask["pin"], ask["pinned_at"]), (True, ev(7, "x", "x", "x")["ts"]))
         d = self.data()
         del d["events_cursor"]
         self.write(d)
-        self.run_apply()
+        r = self.run_apply()
+        # the replayed pin changes nothing, so it counts as skipped
+        self.assertIn("applied 2, skipped 5", r.stdout)
         # the replayed job-progress brings the job back for a moment, then job-done removes it again
         self.assertEqual(self.data(), first)
 

@@ -44,8 +44,8 @@ You are gathering a read-only snapshot of {{user_name}}'s GitHub and local git s
 Part 1, GitHub:
 1. Open PRs by the user, the same query `/babysit-pr` uses:
    gh pr list --author @me --state open --json number,title,headRefName,url,reviewDecision,isDraft,mergeable,mergeStateStatus
-   Run it per repo listed in {{worktree_config}} (`jq -r '.repos[].repo_path'`) plus any repo named in the registry. For each PR: `gh pr view <n> --repo <repo> --json statusCheckRollup,reviewRequests,reviews,comments,updatedAt,baseRefName` and summarize CI (name failing checks), review state and who was asked how long ago, conflicts, unresolved comments including bot comments, draft or not, age.
-2. PRs requesting the user's review: `gh search prs --review-requested=@me --state=open --owner {{github_org}}`. Separate direct requests from team requests. Mentions: `gh search prs --mentions=@me --state=open --owner {{github_org}}`.
+   Run it per repo listed in {{worktree_config}} (`jq -r '.repos[].repo_path'`) plus any repo named in the registry. Repos not in the worktree config are not covered by this step; step 2 covers review requests across the org. For each PR: `gh pr view <n> --repo <repo> --json statusCheckRollup,reviewRequests,reviews,comments,updatedAt,baseRefName` and summarize CI (name failing checks), review state and who was asked how long ago, conflicts, unresolved comments including bot comments, draft or not, age.
+2. PRs requesting the user's review: `gh search prs --review-requested=@me --state=open --owner {{github_org}}`. Separate direct requests from team requests. Then one more pass without `--owner` (`gh search prs --review-requested=@me --state=open --json repository,number,title,url,author,updatedAt`) and list any PR it finds that the org pass did not, marked `outside {{github_org}}`. Review requests outside the configured repos and outside the org are otherwise invisible. Mentions: `gh search prs --mentions=@me --state=open --owner {{github_org}}`.
 3. For each branch in the work registry (passed in below), `gh pr list --repo <repo> --head <branch> --state all`.
 4. Epic PRs by others: for each repo, `gh pr list --repo <repo> --state all --search "<KEY> updated:>={{since_date}}" --json number,title,headRefName,author,state,mergedAt,url` for every child key the tracker report or the registry names under {{tracker_epics}} (pass the list in below). One line each: repo, PR, title, author, state, merged date. This is how the board learns that someone else's PR moved a shared workstream.
 5. Dependabot PRs on the main repos that fix an open security alert: count plus the ones that are major bumps.
@@ -61,7 +61,7 @@ Part 2, local checkouts:
 Registry rows to check: read the "Work registry" section of {{scratchpad_url}} (none on the first run).
 Epic child keys to search for: {{epic_child_keys}}
 
-Return under 120 lines: Table A open PRs; Table B review/reply owed; "Epic PRs by others"; "Activity since {{since_date}}"; named branch states; Table C local checkouts with a suggested disposition (active / at-risk / stale-remove); "Proposals" (the PROPOSE lines); "Things that look off".
+Return under 120 lines: Table A open PRs; Table B review/reply owed (mark the rows that are `outside {{github_org}}`); "Epic PRs by others"; "Activity since {{since_date}}"; named branch states; Table C local checkouts with a suggested disposition (active / at-risk / stale-remove); "Proposals" (the PROPOSE lines); "Things that look off".
 ```
 
 ## slack-status (model: opus, Explore)
@@ -112,6 +112,28 @@ For each line: read the target (thread tool with channel id plus thread ts; chan
 Reply exactly once: DONE: then one line per draft in the input order, then one line "Problems: <count>".
 ```
 
+## source-check (model: sonnet, Explore, rollover only)
+
+```
+You are checking a short list of {{user_name}}'s board lines against their sources (Slack user {{slack_user_id}}; tracker {{tracker_site}}, tools prefixed {{tracker_mcp_prefix}}). Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. Use `gh`, the Slack read tools and the tracker read tools only.
+
+For each line below, open the PR, Slack thread or ticket it names and decide one of:
+- settled: the consumer confirmed, the person answered, the PR merged or was approved, or the ticket moved, after the line's date. Quote the evidence in a few words with its link.
+- open: nothing since the line's date.
+- new date: the source promises a date. Give it.
+- never asked: there is no message from {{user_name}} in the thread or no review request on the PR, so there is nothing to nudge.
+- unknown: the source cannot be read. Say why.
+Check only the lines given. Do not search for others.
+
+OVERDUE DELIVERIES (past their confirm-by date):
+{{overdue_deliveries}}
+
+DUE ASKS (carried Needs you, Blocked and nudge lines due today or late that name a source):
+{{due_asks}}
+
+Return under 40 lines: one line per input line, `<verdict> | <line as given> | <evidence or reason> | <link>`.
+```
+
 ## tidy-board-check (model: sonnet, Explore, `tidy` stale and weekly modes only)
 
 ```
@@ -142,7 +164,7 @@ The output is exactly this shape, in Notion markdown, nested with tab characters
 ### Say this
 <3 to 5 sentences, one per project in priority order, the way {{user_name}} would speak: what moved, who they are working with on it (first names of reviewers, stakeholders or teammates), what is next, and which project is parked or lower priority. Project names in plain words ("the claim export work", "the vendor handover"). No ticket keys, PR numbers, branch names or system internals. End with one thanks when someone unblocked them since the last standup; otherwise no thanks line.>
 ### By project
-- <Project name> (<priority>) - <KEY>, <KEY>
+- <Project name> (<priority, else status>) - <KEY>, <KEY>
 	- Done: <what shipped, merged, approved, decided or delivered since the last standup, one sentence, plain English>
 	- Live: <what is now live for customers, one sentence>
 	- Next: <what happens today or next, one spoken sentence>
@@ -153,7 +175,7 @@ The output is exactly this shape, in Notion markdown, nested with tab characters
 How to fill it:
 1. Candidate items: every line of PREVIOUS DONE TODAY, plus every line in the reports' "Activity since", "Posts sent since" and "Sent since" sections dated after {{prev_rollover_time}}, plus any other dated event in the reports that {{user_name}} did or that moved their work (merges, approvals received, transitions). Merge duplicates. Drop board and session upkeep (rolling the board, memory edits, stopping or replacing agents, branch cleanup).
 2. Group every item by project. A project is a row of PROJECTS when that list is given, else a parent in {{tracker_epics}}, else the system or customer the item is about. Key each item to a ticket the same way as before: a key in its text, else the PR-to-ticket mapping in the GitHub report, else the ticket whose title names the same project. Items with no ticket stay in their project's Done line when they are meaningful (a kickoff, an incident, a customer delivery); otherwise drop them.
-3. At most 4 projects, in PROJECTS priority order (P1 first), else by how much moved. Projects with nothing done and nothing planned are left out. A project the user has deprioritised (a Deferred or Pacing line says parked, back burner, lower priority, or pushed to a later week) still appears when it has activity, and its Next line says it is parked.
+3. At most 4 projects, in PROJECTS priority order (P1 first); when PROJECTS has no priority, by status (active or in progress first, then waiting or blocked, parked last), else by how much moved. A missing priority is never an error. Projects with nothing done and nothing planned are left out. A project the user has deprioritised (a Deferred or Pacing line says parked, back burner, lower priority, or pushed to a later week) still appears when it has activity, and its Next line says it is parked.
 4. The project line lists its ticket keys after the dash, most active first, at most 4; the parent key is not listed. Keys only, never titles, never PR numbers.
 5. Done: one sentence covering the meaningful work since the last standup. Something shipped, merged, approved, decided, designed, built or delivered. Join two or three things with commas; never a second Done line. Drop acks, nudges, draft discards and routine checks unless the project has nothing else. No PR numbers, commit hashes, Slack timestamps, file paths or clock times.
 6. Live: one sentence on what is now live for customers, only when a change on that project reached production since the previous rollover (a prod deploy, a prod backfill or config change the user applied), taken from PREVIOUS DONE TODAY and the reports' "Activity since" and "Posts sent since" sections. The Done line still covers the same work; merged-but-not-deployed work stays in Done only. Omit the line when nothing deployed.
@@ -164,7 +186,7 @@ How to fill it:
 11. Plain English, short sentences, no em-dashes or en-dashes, no tables, no links, and no PR numbers in any section. Keep acronyms as the inputs write them; never guess what one stands for. Avoid the characters < > [ ] | in text.
 12. Writing style for every line: lead with the outcome or the next action; short plain sentences, one fact per line; staged work says its position ("chunk 1 of 4"); wins are concrete (what shipped, merged or was confirmed), never "made progress on X"; plain hyphens only.
 
-PROJECTS (name, priority, ticket keys; may be empty):
+PROJECTS (name, priority or status, ticket keys; may be empty):
 {{projects}}
 
 PREVIOUS DONE TODAY:
@@ -204,7 +226,7 @@ Pages: row {{row_url}}, scratchpad {{scratchpad_url}}, board page {{board_page}}
    edit: apply exactly the edits listed below and nothing else.
 3. Every write passes allow_async: false. Never trash a page, a data source or a property.
 4. Write every new line in the "Writing style" of writer.md: lead with the outcome or next action; short plain sentences, one fact per line; at most 5 lines per section with the rest under an "N more" toggle, never dropped; a Needs-you or TODO line names the one action and a rough time ("approve, 2 min"); staged work says its position ("chunk 1 of 4"); concrete wins; plain hyphens only. The Standup and Today's goal are not rewritten after rollover; the style applies when they are first written.
-Return under 60 lines: Your view as written (sync), or the carried Needs-you, unmet outcomes with reasons, deadlines and meetings (rollover), or one line per edit (edit); then for sync and rollover the Session state block from writer.md; then "Proposed goal swaps" and "Could not place", each possibly empty.
+Return under 60 lines: Your view as written (sync), or the carried Needs-you, unmet outcomes with reasons, deadlines and meetings, plus two lists (rollover): Overdue deliveries (the `## Delivered, not confirmed` lines past their confirm-by date) and Due asks (the carried Needs-you, Blocked and nudge lines whose due, nudge-due or confirm-by date is today or earlier and that name a PR, Slack thread or ticket, with the link), each `none` when empty; lines without a date or a source link are not listed, or one line per edit (edit); then for sync and rollover the Session state block from writer.md; then "Proposed goal swaps" and "Could not place", each possibly empty.
 
 INPUTS:
 {{writer_inputs}}

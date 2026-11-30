@@ -190,6 +190,83 @@ class Dedupe(unittest.TestCase):
         self.assertEqual(len({i["id"] for i in items(v)}), 2)
 
 
+DM = "https://acme.slack.com/archives/D0DM0001"
+
+
+class BareLinks(unittest.TestCase):
+    """A bare Slack place link (a channel or DM with no message) is not a merge key on its own."""
+
+    def test_bare_dm_link_does_not_merge(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Pick an owner", "link": DM}])]}
+        v = view(data=data, inbox=session(sitem("q", title="Send the question list", link=DM)))
+        self.assertEqual(sorted(i["title"] for i in items(v)), ["Pick an owner", "Send the question list"])
+        self.assertEqual(len({i["id"] for i in items(v)}), 2)
+
+    def test_two_session_items_on_one_dm_keep_two_ids(self):
+        v = view(inbox=session(sitem("a", title="One", link=DM), sitem("b", title="Two", link=DM)))
+        self.assertEqual(len({i["id"] for i in items(v)}), 2)
+
+    def test_needs_me_and_inbox_on_one_dm_merge_when_titles_match(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Reply to Ana", "link": DM, "due": "2026-01-20"}])]}
+        same = view(data=data, inbox=session(sitem("r", title="Reply to Ana", link=DM)))
+        self.assertEqual(len(items(same)), 1)
+        self.assertEqual(items(same)[0]["due"], "2026-01-20")
+        other = view(data=data, inbox=session(sitem("r", title="Send the file to Ana", link=DM)))
+        self.assertEqual(len(items(other)), 2)
+
+    def test_bare_dm_link_same_title_merges(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Pick an owner", "link": DM}]),
+                             proj("q", needs_me=[{"ask": "Pick an owner", "link": DM}])]}
+        self.assertEqual(len(items(view(data=data))), 1)
+
+    def test_app_redirect_links_do_not_merge(self):
+        a = "https://acme.slack.com/app_redirect?channel=D0DM0001"
+        b = "https://acme.slack.com/app_redirect?channel=D0DM0002"
+        data = {"projects": [proj("p", needs_me=[{"ask": "Ask one", "link": a}, {"ask": "Ask two", "link": b}])]}
+        self.assertEqual(len(items(view(data=data))), 2)
+
+    def test_thread_permalink_merges(self):
+        link = "https://acme.slack.com/archives/C0TEAM01/p1768000000123456"
+        data = {"projects": [proj("p", needs_me=[{"ask": "Answer Ana", "link": link}])]}
+        v = view(data=data, inbox=session(sitem("q", title="Reply in the thread", link=link)))
+        self.assertEqual([i["id"] for i in items(v)], ["slack:C0TEAM01:1768000000.123456"])
+
+    def test_bare_link_rule_without_tracker_config(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Pick an owner", "link": DM}, {"ask": "Pick a day", "link": DM}])]}
+        v = view(data=data, cfg={"tz": "America/Chicago"})
+        self.assertEqual(len(items(v)), 2)
+        self.assertEqual(len({i["id"] for i in items(v)}), 2)
+
+    def test_shared_explicit_ref_merges(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Send the export note", "ref": "draft:D12"}])]}
+        v = view(data=data, inbox=session(sitem("d12", kind="send-draft", title="Send draft to Ana", ref="draft:D12")))
+        self.assertEqual([i["title"] for i in items(v)], ["Send draft to Ana"])
+
+    def test_shared_id_merges(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Send the export note", "id": "draft-d12"}])]}
+        v = view(data=data, inbox=session(sitem("draft-d12", kind="send-draft", title="Send draft to Ana")))
+        self.assertEqual([(i["id"], i["title"]) for i in items(v)], [("s:draft-d12", "Send draft to Ana")])
+
+    def test_shared_id_merges_when_both_carry_the_dm_link(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Send the export note", "id": "draft-d12", "link": DM}])]}
+        v = view(data=data, inbox=session(sitem("draft-d12", kind="send-draft", title="Send draft to Ana", link=DM)))
+        self.assertEqual([(i["id"], i["title"]) for i in items(v)], [("s:draft-d12", "Send draft to Ana")])
+
+    def test_needs_me_id_without_match_stays_alone(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Send the export note", "id": "draft-d99"}])]}
+        v = view(data=data, inbox=session(sitem("draft-d12", kind="send-draft", title="Send draft to Ana")))
+        self.assertEqual(len(items(v)), 2)
+        self.assertIn("proj:p:" + D.sha("Send the export note"), [i["id"] for i in items(v)])
+
+    def test_specific_ref(self):
+        self.assertFalse(D.specific_ref("url:" + DM))
+        self.assertFalse(D.specific_ref("url:https://acme.slack.com/app_redirect"))
+        self.assertFalse(D.specific_ref(""))
+        self.assertTrue(D.specific_ref("slack:C0TEAM01:1768000000.123456"))
+        self.assertTrue(D.specific_ref("gh:acme/billing#5"))
+        self.assertTrue(D.specific_ref("url:https://example.com/doc"))
+
+
 class SnoozeStale(unittest.TestCase):
     def test_snooze_hides_until_date(self):
         v = view(inbox=session(sitem("x", snooze_until="2026-01-15")))
@@ -845,6 +922,60 @@ class Focus(unittest.TestCase):
         f = view(inbox=inbox, cfg={"tz": "America/Chicago", "focus": {"cap": 0, "up_next": 0}})["focus"]
         self.assertEqual((f["cap"], f["up_next_shown"]), (0, 0))
         self.assertEqual(f["hero"]["minutes"], 0)
+
+    # ---------- pin ----------
+
+    def test_pin_leads_hero_over_late_item(self):
+        inbox = {"items": [{"id": "a", "kind": "todo", "title": "Late thing", "due": "2026-01-12"},
+                           {"id": "b", "kind": "todo", "title": "Pinned thing", "pin": True, "pinned_at": "2026-01-14T09:00:00Z"}]}
+        f = view(inbox=inbox)["focus"]
+        self.assertEqual(f["hero"]["title"], "Pinned thing")
+        self.assertTrue(f["hero"]["pin"])
+        self.assertEqual(f["up_next"][0]["title"], "Late thing")
+        self.assertEqual((f["late"], len(f["late_items"])), (1, 1))
+
+    def test_newest_pin_wins(self):
+        # Without pins the natural order puts "Apple" first, so only the pin order makes "Zebra" the hero.
+        inbox = {"items": [{"id": "a", "kind": "todo", "title": "Apple older pin", "pin": True, "pinned_at": "2026-01-14T09:00:00Z"},
+                           {"id": "b", "kind": "todo", "title": "Zebra newer pin", "pin": True, "pinned_at": "2026-01-14T10:00:00+00:00"}]}
+        self.assertEqual(view(inbox=inbox)["focus"]["hero"]["title"], "Zebra newer pin")
+
+    def test_pin_without_time_loses_to_dated_pin(self):
+        inbox = {"items": [{"id": "a", "kind": "merge", "title": "Undated pin", "pin": True},
+                           {"id": "b", "kind": "todo", "title": "Dated pin", "pin": True, "pinned_at": "2026-01-01T00:00:00Z"}]}
+        self.assertEqual(view(inbox=inbox)["focus"]["hero"]["title"], "Dated pin")
+
+    def test_pinned_idea_is_not_parked(self):
+        inbox = {"items": [{"id": "a", "kind": "todo", "title": "Approve the agent"},
+                           {"id": "b", "kind": "todo", "title": "Idea: a new report", "pin": True}]}
+        f = view(inbox=inbox)["focus"]
+        self.assertEqual(f["hero"]["title"], "Idea: a new report")
+        self.assertEqual(f["shelf"], [])
+
+    def test_pin_survives_merge(self):
+        link = "https://github.com/acme/billing/pull/5"
+        data = {"projects": [proj("p", needs_me=[{"ask": "Fix it", "link": link, "pin": True, "pinned_at": "2026-01-14T09:00:00Z"}])]}
+        # The session item outranks the pinned needs_me row in words, so only the merge carry keeps the pin.
+        inbox = session(sitem("z", title="Session words", link=link), sitem("y", title="Approve the agent"))
+        v = view(data=data, inbox=inbox, feeds={"github": gh([pr(5, ci="FAILURE")])})
+        it = next(i for i in items(v) if i["id"] == "gh:acme/billing#5")
+        self.assertEqual((it["title"], it["pin"], it["pinned_at"]), ("Session words", True, "2026-01-14T09:00:00Z"))
+        self.assertEqual(v["focus"]["hero"]["title"], "Session words")
+
+    def test_snoozed_pin_stays_snoozed(self):
+        inbox = {"items": [{"id": "a", "kind": "todo", "title": "Plain"},
+                           {"id": "b", "kind": "todo", "title": "Pinned later", "pin": True, "snooze_until": "2026-01-20"}]}
+        self.assertEqual(view(inbox=inbox)["focus"]["hero"]["title"], "Plain")
+
+    def test_pinned_one_off_leads(self):
+        data = {"projects": [proj("p", needs_me=[{"ask": "Late ask", "due": "2026-01-10"}])],
+                "one_offs": [{"title": "Book travel", "needs_me": True, "pin": True}]}
+        self.assertEqual(view(data=data)["focus"]["hero"]["title"], "Book travel")
+
+    def test_pinned_confirm_needs_you(self):
+        inbox = {"items": [{"id": "c", "kind": "confirm", "title": "Confirm Ana got it", "since": "2026-01-10",
+                            "due": "2026-01-17", "pin": True}]}
+        self.assertEqual(view(inbox=inbox)["focus"]["hero"]["title"], "Confirm Ana got it")
 
 
 TRACKER = {"tz": "America/Chicago", "tracker_url": "https://tracker.example.com/browse/"}

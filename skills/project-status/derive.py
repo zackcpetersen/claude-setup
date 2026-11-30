@@ -56,6 +56,8 @@ BAND_LABELS = {1: "Late or today", 2: "Waiting on you", 3: "Quick wins", 4: "You
 SOURCE_LABELS = {"projects": "Projects", "session": "Session", "github": "GitHub", "slack": "Slack", "stats": "Stats"}
 DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
+EPOCH = datetime.min.replace(tzinfo=timezone.utc)  # a pin with no pinned_at counts as older than any dated pin
+
 TIMELINE_DAYS = 21
 TIMELINE_EVENTS = 12
 SOON_DAYS = 3
@@ -137,6 +139,13 @@ def hid_of(item_id):
 GH_PR = re.compile(r"^https://github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 SLACK_URL = re.compile(r"^https://[^/\s]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{10})(\d{6})")
 SLACK_KEY = re.compile(r"^([A-Z0-9]+):(\d{10}\.\d{6})$")
+# A Slack place (channel, DM, group, app_redirect, profile) names no single message: never a merge key alone.
+SLACK_PLACE = re.compile(r"^url:https://[^/\s]+\.slack\.com/(?:archives/[A-Z0-9]+/?$|app_redirect\b|team/|messages/)")
+
+
+def specific_ref(ref):
+    """True when a ref names one thing (a PR, a Slack message, a page). Bare Slack places do not."""
+    return bool(ref) and not SLACK_PLACE.match(ref)
 
 
 def make_ref(link):
@@ -229,11 +238,14 @@ def project_items(data, today):
             if not key or key in used:
                 key = sha(ask)
             used.add(key)
-            it = _item(kind="ask", title=ask, why=n.get("why") or "", link=n.get("link") or "", project_id=pid,
-                       due=n.get("due") or None, effort_min=parse_effort(n.get("effort")),
+            it = _item(kind="ask", title=ask, why=n.get("why") or "", link=n.get("link") or "", ref=n.get("ref") or "",
+                       project_id=pid, due=n.get("due") or None, effort_min=parse_effort(n.get("effort")),
                        who_waits=n.get("who_waits") or "", source="projects", ticket=n.get("ticket") or "",
-                       from_needs_me=True)
+                       from_needs_me=True, pin=bool(n.get("pin")), pinned_at=n.get("pinned_at") or None)
             it["id"] = it["ref"] or f"proj:{pid}:{key}"
+            if n.get("id") and not specific_ref(it["ref"]):
+                # An explicit id may tie this ask to the inbox item with the same id (see id_keys).
+                it["_idkey"] = ("id:" + str(n["id"]), f"proj:{pid}:{key}")
             out.append(it)
     used_oneoff = {}
     for o in data.get("one_offs") or []:
@@ -241,7 +253,7 @@ def project_items(data, today):
             continue
         link = o.get("ref") if str(o.get("ref") or "").startswith("https://") else ""
         it = _item(kind="oneoff", title=o.get("title") or "", why=o.get("note") or "", link=link,
-                   due=o.get("due") or None, source="projects")
+                   due=o.get("due") or None, source="projects", pin=bool(o.get("pin")), pinned_at=o.get("pinned_at") or None)
         base_id = "oneoff:" + sha(o.get("title") or "")
         n = used_oneoff.get(base_id, 0)
         used_oneoff[base_id] = n + 1
@@ -271,8 +283,13 @@ def session_items(inbox, today):
                    link=s.get("link") or "", ref=s.get("ref") or "", project_id=s.get("project_id") or "",
                    since=s.get("since") or None, due=s.get("due") or None,
                    effort_min=parse_effort(s.get("effort_min", s.get("effort"))),
-                   who_waits=s.get("who_waits") or "", source="session")
-        it["id"] = it["ref"] or "s:" + str(s.get("id") or sha(it["title"]))
+                   who_waits=s.get("who_waits") or "", source="session", pin=bool(s.get("pin")),
+                   pinned_at=s.get("pinned_at") or None)
+        own = "s:" + str(s.get("id") or sha(it["title"]))
+        it["id"] = it["ref"] or own
+        if not specific_ref(it["ref"]):
+            # No ref, or a bare Slack place: a needs_me row naming this inbox id merges with it (see id_keys).
+            it["_idkey"] = ("id:" + str(s.get("id") or sha(it["title"])), own)
         su = parse_day(s.get("snooze_until"))
         if su and su > today:
             it["snooze_until"] = su.isoformat()
@@ -351,10 +368,11 @@ def slack_items(feed, slack_url, overrides):
 # ---------- merge, band, order ----------
 
 def dedupe(items):
-    """Items with the same ref become one. Words come from the highest source, live state from a script source."""
+    """Items with the same ref (or the same explicit key) become one. Words come from the highest source, live state
+    from a script source. A pin on any item in the group is kept, with the newest pinned_at."""
     groups, order = {}, []
     for it in items:
-        k = it.get("_merge") or it["ref"] or ("\0" + it["id"] + "\0" + str(len(order)))
+        k = it.get("_key") or it.get("_merge") or it["ref"] or ("\0" + it["id"] + "\0" + str(len(order)))
         if k not in groups:
             groups[k] = []
             order.append(k)
@@ -364,6 +382,7 @@ def dedupe(items):
         g = sorted(groups[k], key=lambda i: SOURCE_RANK.get(i["source"], 9))
         for i in g:
             i.pop("_merge", None)
+            i.pop("_key", None)
         if len(g) == 1:
             g[0]["sources"] = [g[0]["source"]]
             out.append(g[0])
@@ -372,6 +391,10 @@ def dedupe(items):
         top["sources"] = sorted({i["source"] for i in g}, key=lambda s: SOURCE_RANK.get(s, 9))
         if any(i.get("from_needs_me") for i in g):
             top["from_needs_me"] = True
+        # A pin on a lower-ranked source survives the merge.
+        top["pin"] = any(i.get("pin") for i in g)
+        pins = [i["pinned_at"] for i in g if i.get("pin") and i.get("pinned_at")]
+        top["pinned_at"] = max(pins, key=lambda v: parse_time(v) or EPOCH) if pins else None
         live = next((i for i in g if i["source"] in SCRIPT_SOURCES), None)
         if live:
             for f in ("kind", "link", "effort_min", "source"):
@@ -384,26 +407,46 @@ def dedupe(items):
         top["since"] = min(sinces, key=lambda v: parse_time(v) or datetime.max.replace(tzinfo=timezone.utc)) if sinces else None
         dues = [i["due"] for i in g if parse_day(i.get("due"))]
         top["due"] = min(dues, key=parse_day) if dues else None
-        top["id"] = k if k.startswith("url:") else top["ref"]
+        top["id"] = k if k.startswith("url:") else (top["ref"] if specific_ref(top["ref"]) else top["id"])
         if any(i.get("snooze_until") for i in g):
             top["snooze_until"] = max(i["snooze_until"] for i in g if i.get("snooze_until"))
         out.append(top)
     return out
 
 
-def tracker_keys(items, conf):
-    """Items whose link is a tracker ticket merge only when their titles match too.
+def id_keys(items):
+    """Tie a needs_me row to the inbox item it names by `id` (when neither has a ref that names one thing).
 
-    A ticket link is shared by many asks (a question list and an owner pick on the same ticket), so the link alone
-    would fold two different asks into one row with one title and the other's due date. PR and Slack links still
-    merge on the link alone. The item's id gets the title part as well, so two asks on one ticket never share an id.
+    Only a key found on both sides is used: then both items merge, and keep their own ids (s:<id> or proj:...)
+    rather than a shared bare link. Without a match nothing changes, so items on a bare link still merge only
+    when their titles match (tracker_keys).
+    """
+    sides = {}
+    for it in items:
+        if it.get("_idkey"):
+            sides.setdefault(it["_idkey"][0], set()).add(it["source"])
+    for it in items:
+        got = it.pop("_idkey", None)
+        if got and {"session", "projects"} <= sides[got[0]]:
+            it["_key"], it["id"] = got
+    return items
+
+
+def tracker_keys(items, conf):
+    """Items whose link is shared too widely merge only when their titles match too.
+
+    That is a tracker ticket link (a question list and an owner pick on the same ticket) or a bare Slack channel or
+    DM link (any two asks to one person). The link alone would fold two different asks into one row with one title
+    and the other's due date. PR links, Slack message links and other pages still merge on the link alone. The
+    item's id gets the title part as well, so two asks on one shared link never share an id. An item with an
+    explicit key (`_key`, from an id) is left alone: the id beats the title gate.
     """
     base = _tracker(conf)
-    if not base:
-        return items
     for it in items:
+        if it.get("_key"):
+            continue
         ref = it.get("ref") or ""
-        if ref.startswith("url:" + base):
+        if (base and ref.startswith("url:" + base)) or (ref and not specific_ref(ref)):
             it["_merge"] = it["id"] = ref + "#" + sha(norm_title(it.get("title")), 8)
     return items
 
@@ -1059,7 +1102,8 @@ def _need_row(it, today, old_sources):
             "link": it.get("link") or "", "when": when, "late": late, "minutes": _int(it.get("effort_min"), 5),
             "due": str(it.get("due") or "")[:10],
             "source": it.get("source") or "", "project_id": it.get("project_id") or "", "kind": it.get("kind") or "",
-            "why": it.get("why") or "", "feed_old": bool(set(it.get("sources") or [it.get("source")]) & old_sources)}
+            "why": it.get("why") or "", "feed_old": bool(set(it.get("sources") or [it.get("source")]) & old_sources),
+            "pin": bool(it.get("pin")), "pinned_at": it.get("pinned_at") or ""}
 
 
 def focus_view(view, feeds, conf, now, tz):
@@ -1095,17 +1139,25 @@ def focus_view(view, feeds, conf, now, tz):
     needs, parked, confirms = [], [], []
     for it in view["inbox"]["items"]:
         due = parse_day(it.get("due"))
-        pinned = due is not None and due <= today  # late or due today: never hidden under Parked
+        urgent = due is not None and due <= today  # late or due today: never hidden under Parked
         is_confirm = it.get("kind") == "confirm"  # confirms count down under Running, never under Parked
-        if not pinned and not is_confirm and (any(p.search(it.get("title") or "") for p in pats)
-                                              or (due and (due - today).days > later_days)):
+        if it.get("pin"):
+            needs.append(_need_row(it, today, old_sources))  # the user said this goes first: never parked
+        elif not urgent and not is_confirm and (any(p.search(it.get("title") or "") for p in pats)
+                                                or (due and (due - today).days > later_days)):
             row = _need_row(it, today, old_sources)
             row["tag"] = "idea" if re.match(r"\s*idea\b", row["title"], re.I) else "later"
             parked.append(row)
-        elif is_confirm and not pinned:
+        elif is_confirm and not urgent:
             confirms.append(it)
         else:
             needs.append(_need_row(it, today, old_sources))
+    # A pin leads the hero: the newest pinned_at wins, a tie goes to the item already ranked higher.
+    # Late counts are untouched: a late item just moves to Up next.
+    pins = [i for i, r in enumerate(needs) if r["pin"]]
+    if pins:
+        top = max(pins, key=lambda i: (parse_time(needs[i]["pinned_at"]) or EPOCH, -i))
+        needs.insert(0, needs.pop(top))
 
     # Snoozed items wait under Parked with their wake date; a snoozed confirm already counts down under Running.
     delivered_hids = {d.get("hid") for d in view.get("delivered") or []}
@@ -1345,6 +1397,7 @@ def build_view(data, cfg, inbox, feeds, prev_state, now, errors=None):
     raw = shown + snoozed + project_items(data, today)
     raw += github_items(feeds.get("github"), overrides, ib.get("no_ci_repos") or [])
     raw += slack_items(feeds.get("slack"), ib.get("slack_url") or "", overrides)
+    id_keys(raw)
     tracker_keys(raw, conf)
     merged = drop_done_today(dedupe(raw), inbox, today, tz)
 

@@ -25,12 +25,13 @@ from pathlib import Path
 
 import job
 from datafile import NoWrite, locked_json
-from derive import canonical_ref
+from derive import canonical_ref, specific_ref
 
 ID_RE = re.compile(r"^\d{8}T\d{6}Z-\d{4}$")
 TICKET_RE = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 PROGRESS_KINDS = {"merged", "deployed", "run-finished", "note"}
 NO_CHANGE_KINDS = {"run-started", "goal-tick", "draft-created", "draft-sent"}
+TRUTHY = {"true", "yes", "1", "on"}  # the same set inbox.py reads as a pin
 
 
 # ---------- reading the log ----------
@@ -98,6 +99,12 @@ def same_link(a, b):
     return bool(a) and bool(b) and canonical_ref(a) == canonical_ref(b)
 
 
+def specific_link(a, b):
+    """The same link, and one that names one thing (a PR, a Slack message, a page). A bare Slack channel or DM
+    link is shared by many asks, so it never makes two adds the same row. Clears still use same_link."""
+    return same_link(a, b) and specific_ref(canonical_ref(a))
+
+
 def find_project(data, ev):
     """First match wins: project field, key as id, key as epic / breakdown ref / needs_me ticket."""
     projects = data.get("projects") or []
@@ -135,8 +142,12 @@ def cleared_later_by(ev, later, by_id):
     for c in later:
         if c.get("kind") != "cleared":
             continue
-        if (c.get("fields") or {}).get("clears") == ev["id"]:
-            return c
+        named = (c.get("fields") or {}).get("clears")
+        if named:
+            # A clear that names an event covers only that event, never another ask on the same DM link.
+            if named == ev["id"]:
+                return c
+            continue
         link, text = clear_target(c, by_id)
         if same_link(link, ev_link(ev)) or (text and text == ev.get("text")):
             return c
@@ -173,8 +184,11 @@ def plus_business_days(day, n):
 def add_needs_me(project, ev):
     rows = project.setdefault("needs_me", [])
     link, text, f = ev_link(ev), ev.get("text"), ev.get("fields") or {}
-    if any(same_link(r.get("link"), link) or r.get("ask") == text for r in rows):
-        return False
+    hit = (next((r for r in rows if text and r.get("ask") == text), None)
+           or next((r for r in rows if specific_link(r.get("link"), link)), None))
+    if hit is not None:
+        # The ask is already there. A pin field sets or removes its pin; a replay that changes nothing is a skip.
+        return "pin" in f and set_pin(hit, f["pin"], ev.get("ts"))
     row = {"ask": text}
     if link:
         row["link"] = link
@@ -183,14 +197,27 @@ def add_needs_me(project, ev):
     for k in ("due", "effort"):
         if f.get(k) is not None:
             row[k] = f[k]
+    set_pin(row, f.get("pin"), ev.get("ts"))
     rows.append(row)
     return True
+
+
+def set_pin(row, on, ts):
+    """Pin (pinned_at = the event's time) or unpin a needs_me row. True when the row changed."""
+    before = (row.get("pin"), row.get("pinned_at"))
+    if on is True or str(on).strip().lower() in TRUTHY:
+        if not row.get("pin"):
+            row["pin"], row["pinned_at"] = True, ts
+    else:
+        row.pop("pin", None)
+        row.pop("pinned_at", None)
+    return (row.get("pin"), row.get("pinned_at")) != before
 
 
 def add_waiting(data, project, ev):
     rows = data.setdefault("waiting_on", [])
     link, text, f = ev_link(ev), ev.get("text"), ev.get("fields") or {}
-    if any(same_link(r.get("link"), link) or r.get("what") == text for r in rows):
+    if any(specific_link(r.get("link"), link) or r.get("what") == text for r in rows):
         return False
     day = ev_day(ev)
     row = {"person": f.get("who") or "", "what": text, "project_id": project.get("id"), "since": day,
@@ -202,7 +229,8 @@ def add_waiting(data, project, ev):
 
 
 def row_matches(row, link, text, text_key):
-    return same_link(row.get("link"), link) or bool(text and row.get(text_key) == text)
+    """The text first; a link only when it names one thing. A bare DM link is shared by many asks."""
+    return bool(text and row.get(text_key) == text) or specific_link(row.get("link"), link)
 
 
 def clear_named(data, ev, target):

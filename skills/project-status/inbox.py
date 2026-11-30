@@ -2,16 +2,20 @@
 """Write the session's inbox items for the status page (inbox.json). The session never hand-edits that file.
 
   inbox.py [--home DIR] add --kind K --title T [--why W] [--link URL] [--ref R] [--project ID] [--due D]
-                            [--effort 5m] [--who NAME] [--since ISO] [--id ID] [--origin session|board]
+                            [--effort 5m] [--who NAME] [--since ISO] [--id ID] [--origin session|board] [--pin]
   inbox.py [--home DIR] done <id-or-title-text>
+  inbox.py [--home DIR] pin <id-or-title-text> [--off]
   inbox.py [--home DIR] snooze <id-or-title-text> --until YYYY-MM-DD      (inbox.json items only)
   inbox.py [--home DIR] sync --origin board --file items.json
   inbox.py [--home DIR] meeting --title T --at ISO   |   meeting --clear
   inbox.py [--home DIR] list
 
 --home defaults to ~/.claude/project-status. Kinds: approve-agent, send-draft, confirm, todo, ask.
-An item's id is its --ref when given, else --id, else a slug of the title. Adding an id that exists
-updates only the fields given; `since` and `snooze_until` are kept, and a done item opens again.
+An item's id is its --ref when the ref names one thing (a PR, a Slack message, a page), else --id, else a
+slug of the title. A bare Slack channel or DM link is never the id: many asks share one. Adding an id that
+exists updates only the fields given; `since` and `snooze_until` are kept, and a done item opens again.
+`pin` (or `add --pin`, or `pin: true` in a sync entry) puts the item first in the page's hero, stamped with
+`pinned_at`; the newest pin wins. `pin --off` (or `pin: false`) removes it.
 `sync` upserts every item in the file (a JSON list of objects with the same field names as `add`,
 long or short: project or project_id, who or who_waits, effort or effort_min) and marks every open
 item of that origin missing from the file as done. Done items are deleted 2 days after done_at.
@@ -28,10 +32,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from derive import canonical_ref  # noqa: E402
+from derive import canonical_ref, make_ref, norm_title, specific_ref  # noqa: E402
 
 KINDS = ("approve-agent", "send-draft", "confirm", "todo", "ask")
-FIELDS = ("kind", "title", "why", "link", "ref", "project_id", "since", "due", "effort_min", "who_waits", "origin")
+FIELDS = ("kind", "title", "why", "link", "ref", "project_id", "since", "due", "effort_min", "who_waits", "origin",
+          "pin", "pinned_at")
 ALIASES = {"project": "project_id", "who": "who_waits", "effort": "effort_min"}
 KEEP_DONE = timedelta(days=2)
 NOW = lambda: datetime.now(timezone.utc)
@@ -123,6 +128,8 @@ def normalize(raw):
         out["ref"] = canonical_ref(out["ref"])
     if "effort_min" in out:
         out["effort_min"] = parse_effort(out["effort_min"])
+    if out.get("pin") is not None and not isinstance(out["pin"], bool):
+        out["pin"] = str(out["pin"]).strip().lower() in ("true", "yes", "1", "on")  # same set as apply_events.py
     if out.get("kind") is not None and out["kind"] not in KINDS:
         raise Fail(f"kind {out['kind']!r} is not one of: {', '.join(KINDS)}")
     return {k: v for k, v in out.items() if v is not None}
@@ -130,7 +137,23 @@ def normalize(raw):
 
 def upsert(d, item, now):
     """Add or update by id. Fields not given keep their stored value; since and snooze_until survive."""
-    item_id = item.get("ref") or item.get("id") or (slug_id(item["title"]) if item.get("title") else None)
+    ref = item.get("ref") or ""
+    if specific_ref(ref):
+        item_id = ref
+    else:
+        item_id = item.get("id") or (slug_id(item["title"]) if item.get("title") else None)
+        # Rows stored before bare refs stopped being ids: their id is the bare ref (given as --ref, or built from the
+        # link by the old board mirror). Find the open one with the same title and keep it (no false "done today",
+        # `since` kept), renamed to the given id when there is one.
+        old_id = ref or make_ref(item.get("link") or "")
+        if old_id and not specific_ref(old_id):
+            old = next((i for i in d["items"] if i.get("id") == old_id and not i.get("done_at")
+                        and (not item.get("title") or norm_title(i.get("title")) == norm_title(item["title"]))), None)
+            if old is not None:
+                if item.get("id") and not any(i.get("id") == item["id"] for i in d["items"]):
+                    old["id"] = item["id"]
+                elif not item.get("id"):
+                    item_id = old_id
     if not item_id:
         raise Fail("an item needs --ref, --id or --title")
     item["id"] = item_id
@@ -148,8 +171,21 @@ def upsert(d, item, now):
         if k == "snooze_until" and cur.get("snooze_until"):
             continue
         cur[k] = v
+    set_pin(cur, cur.get("pin"), now)
     cur["done_at"] = None
     return cur
+
+
+def set_pin(cur, on, now):
+    """A pin that turns on without a time gets pinned_at = now; a pin turned off loses both keys."""
+    if on:
+        cur["pin"] = True
+        cur.setdefault("pinned_at", None)
+        if not cur["pinned_at"]:
+            cur["pinned_at"] = stamp(now)
+    else:
+        cur.pop("pin", None)
+        cur.pop("pinned_at", None)
 
 
 def find(d, text):
@@ -171,8 +207,12 @@ def main(argv=None):
     for f in ("why", "link", "ref", "project", "due", "effort", "who", "since", "id"):
         a.add_argument("--" + f)
     a.add_argument("--origin", choices=("session", "board"), default=None)
+    a.add_argument("--pin", action="store_true", help="put this item first in the hero")
     dn = sub.add_parser("done")
     dn.add_argument("target")
+    pn = sub.add_parser("pin")
+    pn.add_argument("target")
+    pn.add_argument("--off", action="store_true")
     sn = sub.add_parser("snooze")
     sn.add_argument("target")
     sn.add_argument("--until", required=True)
@@ -203,7 +243,8 @@ def run(args, path):
         if args.cmd == "add":
             raw = {"kind": args.kind, "title": args.title, "why": args.why, "link": args.link, "ref": args.ref,
                    "project": args.project, "due": args.due, "effort": args.effort, "who": args.who,
-                   "since": args.since, "id": args.id, "origin": args.origin}
+                   "since": args.since, "id": args.id, "origin": args.origin, "pin": True if args.pin else None,
+                   "pinned_at": stamp(now) if args.pin else None}
             it = upsert(d, normalize(raw), now)
             save(path, d, now)
             print("saved:", it["id"])
@@ -214,6 +255,17 @@ def run(args, path):
             it["done_at"] = stamp(now)
             save(path, d, now)
             print("done:", it["id"])
+        elif args.cmd == "pin":
+            it = find(d, args.target)
+            if not it:
+                raise Fail(f"no inbox item matches {args.target!r}")
+            if args.off:
+                set_pin(it, False, now)
+            else:
+                it.pop("pinned_at", None)
+                set_pin(it, True, now)
+            save(path, d, now)
+            print("unpinned:" if args.off else "pinned:", it["id"])
         elif args.cmd == "snooze":
             if not re.fullmatch(r"\d{4}-\d\d-\d\d", args.until):
                 raise Fail("--until takes YYYY-MM-DD")

@@ -102,6 +102,72 @@ class Build(unittest.TestCase):
         self.build(self.home / "projects.json", "--home", str(self.home), "--now", "2026-01-14T19:00:00Z", "--no-state")
         self.assertEqual(state.read_text(), before)
 
+    # ---------- summary, expected hero and pin ----------
+
+    def build_raw(self, data, *extra):
+        return subprocess.run([sys.executable, str(BUILD), str(data), str(self.out), *extra], capture_output=True, text=True)
+
+    def home_args(self, *extra):
+        return (self.home / "projects.json", "--config", str(self.home / "config.json"), "--home", str(self.home),
+                "--now", NOW, *extra)
+
+    def test_summary_prints_hero_up_next_counts(self):
+        r, html = self.build(*self.home_args("--no-state", "--summary"))
+        f = page_data(html)["focus"]
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines[0].startswith("hero: " + f["hero"]["title"]), lines[0])
+        self.assertTrue(lines[1].startswith("up next: 1. " + f["up_next"][0]["title"]), lines[1])
+        self.assertEqual(lines[2], f"counts: {f['needs']} need you, ~{f['minutes']} min, {f['late']} late, "
+                                   f"{len(f['running'])} running, {len(f['wins'])} wins today")
+
+    def test_expect_hero_match_builds(self):
+        _, html = self.build(*self.home_args("--no-state"))
+        title = page_data(html)["focus"]["hero"]["title"]
+        self.out.unlink()
+        r = self.build_raw(*self.home_args("--no-state", "--expect-hero", title[3:12].upper()))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.out.exists())
+
+    def test_expect_hero_mismatch_exits_3_and_writes_nothing(self):
+        state = self.home / "state" / "build.json"
+        before = state.read_bytes() if state.exists() else None
+        r = self.build_raw(*self.home_args("--expect-hero", "no such item"))
+        self.assertEqual(r.returncode, 3)
+        self.assertIn('hero mismatch: expected "no such item"', r.stdout)
+        self.assertIn("expected item is not open", r.stdout)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(state.read_bytes() if state.exists() else None, before)
+
+    def test_expect_hero_mismatch_keeps_an_existing_page(self):
+        self.out.write_text("last published page")
+        r = self.build_raw(*self.home_args("--no-state", "--expect-hero", "no such item"))
+        self.assertEqual(r.returncode, 3)
+        self.assertEqual(self.out.read_bytes(), b"last published page")
+
+    def test_expect_hero_reason_for_late_outranking(self):
+        data = self.dir / "d.json"
+        data.write_text(json.dumps({"projects": [{"id": "a", "name": "A", "needs_me": [
+            {"ask": "Sign the late form", "due": "2026-01-12"}, {"ask": "Book travel"}]}]}))
+        r = self.build_raw(data, "--now", NOW, "--expect-hero", "travel")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("built hero is late (2 days late)", r.stdout)
+
+    def test_expect_hero_none(self):
+        data = self.dir / "d.json"
+        data.write_text(json.dumps({"projects": [{"id": "a", "name": "A"}]}))
+        r = self.build_raw(data, "--now", NOW, "--expect-hero", "none")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("hero: none", r.stdout)
+
+    def test_pinned_hero_data_and_eyebrow(self):
+        data = self.dir / "d.json"
+        data.write_text(json.dumps({"projects": [{"id": "a", "name": "A", "needs_me": [
+            {"ask": "Sign the late form", "due": "2026-01-12"}, {"ask": "Book travel", "pin": True}]}]}))
+        r, html = self.build(data, "--now", NOW, "--summary")
+        self.assertTrue(page_data(html)["focus"]["hero"]["pin"])
+        self.assertIn("'Pinned'", html)
+        self.assertIn("hero: Book travel [pinned] (A)", r.stdout)
+
     def test_no_em_or_en_dashes(self):
         files = [p for p in SKILL.rglob("*") if p.is_file() and p.suffix in (".py", ".js", ".css", ".html", ".json", ".md")]
         files += [REPO / "bin" / "status-feeds", REPO / "bin" / "eng-stats"]
