@@ -224,7 +224,7 @@ function hero(){
         RUN.length ? h('a', {href: '#running'}, 'See them') : null));
   }
   return h('section', {class: 'hero', 'aria-labelledby': 'hero-h'},
-    h('div', {class: 'hero-top'}, h('span', {class: 'eyebrow'}, 'Do this first'),
+    h('div', {class: 'hero-top'}, h('span', {class: 'eyebrow'}, x.pin ? 'Pinned' : 'Do this first'),
       x.late ? badge(x.when, 'late') : x.when ? badge(x.when, 'on-hero') : null,
       badge(mins(x.minutes), 'on-hero'), x.feed_old ? badge('old feed', 'on-hero', {title: F.feed_note ? F.feed_note.text : ''}) : null),
     h('h2', {id: 'hero-h'}, x.action),

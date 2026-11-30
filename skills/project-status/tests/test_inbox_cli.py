@@ -158,6 +158,99 @@ class InboxCli(unittest.TestCase):
         _, out, _ = self.run_cli("list")
         self.assertEqual(out.strip(), "t1 | todo | Book travel | 2026-01-20")
 
+    # ---------- bare Slack links ----------
+
+    DM = "https://acme.slack.com/archives/D0DM0001"
+    OLD_ID = "url:https://acme.slack.com/archives/D0DM0001"
+
+    def seed_old_row(self, title="Send the export note"):
+        (self.home / "inbox.json").write_text(json.dumps({"version": 1, "items": [
+            {"id": self.OLD_ID, "origin": "session", "kind": "send-draft", "title": title, "ref": self.OLD_ID,
+             "since": "2026-01-10T00:00:00Z", "done_at": None}]}))
+
+    def test_bare_dm_ref_is_not_the_id(self):
+        self.run_cli("add", "--kind", "ask", "--title", "Pick an owner", "--ref", self.DM)
+        self.run_cli("add", "--kind", "ask", "--title", "Pick a day", "--ref", self.DM)
+        items = self.data()["items"]
+        self.assertEqual(len(items), 2)
+        self.assertNotIn(self.OLD_ID, [i["id"] for i in items])
+
+    def test_bare_ref_item_keeps_its_old_id(self):
+        self.seed_old_row()
+        self.run_cli("add", "--kind", "send-draft", "--title", "Send the export note", "--ref", self.DM)
+        self.assertEqual([(i["id"], i["since"]) for i in self.data()["items"]], [(self.OLD_ID, "2026-01-10T00:00:00Z")])
+
+    def test_bare_ref_old_row_renamed_to_given_id(self):
+        self.seed_old_row()
+        self.run_cli("add", "--kind", "send-draft", "--title", "Send the export note", "--ref", self.DM, "--id", "draft-d12")
+        self.assertEqual([(i["id"], i["since"]) for i in self.data()["items"]], [("draft-d12", "2026-01-10T00:00:00Z")])
+        self.assertEqual(self.run_cli("done", "draft-d12")[0], 0)
+
+    def test_link_only_sync_migrates_old_bare_ref_row(self):
+        self.seed_old_row("Reply to Ana")
+        d = self.data()
+        d["items"][0]["origin"] = "board"
+        (self.home / "inbox.json").write_text(json.dumps(d))
+        f = self.home / "items.json"
+        f.write_text(json.dumps([{"id": "reply-ana", "kind": "todo", "title": "Reply to Ana", "link": self.DM}]))
+        code, out, _ = self.run_cli("sync", "--origin", "board", "--file", str(f))
+        self.assertEqual((code, out.strip()), (0, "synced: 1 open, 0 marked done"))
+        self.assertEqual([(i["id"], i["since"], i["done_at"]) for i in self.data()["items"]],
+                         [("reply-ana", "2026-01-10T00:00:00Z", None)])
+
+    # ---------- pin ----------
+
+    def test_add_pin_sets_pin_and_time(self):
+        self.run_cli("add", "--kind", "todo", "--title", "Book travel", "--id", "t1", "--pin")
+        it = self.item("t1")
+        self.assertEqual((it["pin"], it["pinned_at"]), (True, "2026-01-14T18:00:00Z"))
+        self.now = T0 + timedelta(hours=1)
+        self.run_cli("add", "--kind", "todo", "--title", "Book travel", "--id", "t1", "--pin")
+        self.assertEqual(self.item("t1")["pinned_at"], "2026-01-14T19:00:00Z")  # a new pin is the newest
+
+    def test_pin_and_unpin_command(self):
+        self.run_cli("add", "--kind", "todo", "--title", "Book travel", "--id", "t1")
+        self.now = T0 + timedelta(hours=1)
+        code, out, _ = self.run_cli("pin", "travel")
+        self.assertEqual((code, out.strip()), (0, "pinned: t1"))
+        self.assertEqual((self.item("t1")["pin"], self.item("t1")["pinned_at"]), (True, "2026-01-14T19:00:00Z"))
+        code, out, _ = self.run_cli("pin", "t1", "--off")
+        self.assertEqual((code, out.strip()), (0, "unpinned: t1"))
+        self.assertNotIn("pin", self.item("t1"))
+        self.assertNotIn("pinned_at", self.item("t1"))
+
+    def test_pin_no_match_exits_1(self):
+        code, _, err = self.run_cli("pin", "nothing")
+        self.assertEqual(code, 1)
+        self.assertIn("no inbox item", err)
+
+    def test_sync_keeps_pin(self):
+        f = self.home / "items.json"
+        f.write_text(json.dumps([{"id": "b1", "kind": "todo", "title": "T", "pin": True, "pinned_at": "2026-01-14T09:00:00Z"}]))
+        self.run_cli("sync", "--origin", "board", "--file", str(f))
+        f.write_text(json.dumps([{"id": "b1", "kind": "todo", "title": "T"}]))
+        self.run_cli("sync", "--origin", "board", "--file", str(f))
+        self.assertEqual((self.item("b1")["pin"], self.item("b1")["pinned_at"]), (True, "2026-01-14T09:00:00Z"))
+
+    def test_sync_pin_without_time_gets_stamped(self):
+        f = self.home / "items.json"
+        f.write_text(json.dumps([{"id": "b1", "kind": "todo", "title": "T", "pin": True}]))
+        self.run_cli("sync", "--origin", "board", "--file", str(f))
+        self.assertEqual(self.item("b1")["pinned_at"], "2026-01-14T18:00:00Z")
+        self.now = T0 + timedelta(hours=2)
+        self.run_cli("sync", "--origin", "board", "--file", str(f))
+        self.assertEqual(self.item("b1")["pinned_at"], "2026-01-14T18:00:00Z")
+
+    def test_sync_pin_false_unpins(self):
+        f = self.home / "items.json"
+        f.write_text(json.dumps([{"id": "b1", "kind": "todo", "title": "T", "pin": "yes"}]))
+        self.run_cli("sync", "--origin", "board", "--file", str(f))
+        self.assertTrue(self.item("b1")["pin"])
+        f.write_text(json.dumps([{"id": "b1", "kind": "todo", "title": "T", "pin": False}]))
+        self.run_cli("sync", "--origin", "board", "--file", str(f))
+        self.assertNotIn("pin", self.item("b1"))
+        self.assertNotIn("pinned_at", self.item("b1"))
+
 
 if __name__ == "__main__":
     unittest.main()

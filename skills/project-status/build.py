@@ -2,18 +2,24 @@
 """Build a project status page from a data file.
 
 Usage: build.py <projects.json> <out.html> [--config config.json] [--home DIR] [--now ISO] [--no-state]
+                [--summary] [--expect-hero TEXT]
 
   --config    config.json (optional, explicit only).
   --home      folder holding inbox.json, feeds/ and state/ (usually ~/.claude/project-status). Explicit only:
               without it the page shows inbox items from projects.json alone and no state is written.
   --now       fixed clock, for tests.
   --no-state  read state/build.json but do not write it (try-it and test builds).
+  --summary   print the hero, the top three Up next rows and the header counts (three lines).
+  --expect-hero TEXT
+              the hero the caller expects: a case-insensitive part of its title, or its hid; "none" expects
+              "Nothing needs you". On a mismatch print the summary, the reason and exit 3 before writing
+              the page or the state. Implies --summary.
 
 projects.json:
   as_of        UTC timestamp string
   projects[]   id, name, priority, epic, status (On track | At risk | Blocked | Waiting | Wrapping up),
                progress_pct (0-100), progress_basis, next_milestone, deadline,
-               needs_me[] {ask, ticket, due, link, effort ("5m"), who_waits}, summary,
+               needs_me[] {ask, ticket, due, link, effort ("5m"), who_waits, id, ref, pin, pinned_at}, summary,
                breakdown[] {group, items[] {text, state (done | in progress | waiting | blocked | not started), owner, ref, date}},
                decisions[] {date, decision}, recent_progress[] {date, text},
                links[] {label, url}: tracker links count as the project's tickets (with epic) and Slack channel or
@@ -22,13 +28,16 @@ projects.json:
                jobs[] {label, done, total, unit, per_day, eta, updated}: long jobs such as a backfill.
                Written by job.py, not by hand; the page works out percent, finish date and lateness.
   waiting_on[] person, what, project_id, since, nudge_due, where, link
-  one_offs[]   title (the only required field), state, needs_me (true/false), due, note, ref, progress_pct,
+  one_offs[]   title (the only required field), state, needs_me (true/false), due, note, ref, progress_pct, pin, pinned_at,
                done_on (YYYY-MM-DD; a done one-off shows under Wins today on that day)
                Small standalone items that belong to no project. Add or finish one with add_oneoff.py.
   shelf[]      {title, added (YYYY-MM-DD), link, done} or a plain string: the loose-ends list, copied by the gather
                step from config shelf.source. Shown with the parked items in the collapsed Shelf and on #shelf.
 Every field except a project's id and name is optional; the page skips what is missing.
 `link` on a needs_me or waiting_on row (a PR or Slack thread URL) lets the inbox merge it with the feeds.
+A bare Slack channel or DM link is not enough: those merge only when titles match too. To tie an ask to an inbox
+item on purpose, give both the same `ref` (any string, for example draft:D12), or give the row the inbox item's `id`.
+`pin: true` puts an item first in the hero (newest `pinned_at` wins); late counts are unchanged.
 
 config.json (optional, keeps anything specific to one person or company out of the template):
   title        page title
@@ -161,6 +170,48 @@ def render(page, title):
     return html
 
 
+def summary_lines(view):
+    """Three lines a publisher can relay: the hero, the top of Up next and the header chip counts."""
+    f = view["focus"]
+    h = f.get("hero")
+    if h:
+        tags = (" [pinned]" if h.get("pin") else "") + (
+            f" [{h.get('when')}]" if h.get("late") else " [due today]" if h.get("due") == view["today"] else "")
+        where = h.get("project") or ("one-off" if h.get("kind") == "oneoff" else "no project")
+        hero = f"hero: {h['title']}{tags} ({where})"
+    else:
+        hero = "hero: none"
+    nxt = " | ".join(f"{n}. {r['title']}" for n, r in enumerate((f.get("up_next") or [])[:3], 1)) or "none"
+    counts = (f"counts: {f.get('needs', 0)} need you, ~{f.get('minutes', 0)} min, {f.get('late', 0)} late, "
+              f"{len(f.get('running') or [])} running, {len(f.get('wins') or [])} wins today")
+    return [hero, f"up next: {nxt}", counts]
+
+
+def hero_mismatch(f, expected):
+    """None when the built hero matches `expected`, else one line saying why it does not."""
+    text = expected.strip().lower()
+    hero = f.get("hero")
+    hit = lambda r: bool(text) and (text in (r.get("title") or "").lower() or text == (r.get("hid") or "").lower())
+    if text == "none":
+        if hero is None:
+            return None
+    elif hero is not None and hit(hero):
+        return None
+    if hero is not None and hero.get("pin"):
+        reason = "built hero is pinned"
+    elif hero is not None and hero.get("late"):
+        reason = f"built hero is late ({hero.get('when')})"
+    else:
+        reason = ""
+    if text != "none":
+        rows = ([hero] if hero else []) + list(f.get("up_next") or [])
+        rank = next((n for n, r in enumerate(rows, 1) if hit(r)), None)
+        if rank is None:
+            return "expected item is not open"
+        return reason or f"expected item ranks {rank} in need you"
+    return reason or f"{f.get('needs', 0)} items need you"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("data")
@@ -169,6 +220,8 @@ def main(argv=None):
     ap.add_argument("--home")
     ap.add_argument("--now")
     ap.add_argument("--no-state", action="store_true")
+    ap.add_argument("--summary", action="store_true")
+    ap.add_argument("--expect-hero")
     a = ap.parse_args(argv)
 
     now = derive.parse_time(a.now) if a.now else datetime.now(timezone.utc)
@@ -188,6 +241,15 @@ def main(argv=None):
         prev = read_json(home / "state" / "build.json", "state", {}) or {}
 
     view, state = derive.build_view(d, cfg, inbox, feeds, prev, now, errors)
+    if a.summary or a.expect_hero is not None:
+        print("\n".join(summary_lines(view)))
+    if a.expect_hero is not None:
+        why = hero_mismatch(view["focus"], a.expect_hero)
+        if why:
+            hero = view["focus"]["hero"]
+            print(f'hero mismatch: expected "{a.expect_hero}", built "{hero["title"] if hero else "none"}"')
+            print(why)
+            return 3
     if home and not a.no_state:
         sdir = home / "state"
         sdir.mkdir(parents=True, exist_ok=True)

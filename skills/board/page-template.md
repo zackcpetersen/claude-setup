@@ -28,14 +28,14 @@ Manual steps only, in the order to do them; logins from the access check first. 
 - [ ] <merge / meeting / send / click the user must do by hand>
 
 ## Delivered, not confirmed
-One line per delivery (a send, a release, a data drop, a report change) the person who asked has not confirmed yet. Sync adds and removes lines; rollover carries them; the Friday check walks them. Empty when everything delivered is confirmed.
+One line per delivery (a send, a release, a data drop, a report change) the person who asked has not confirmed yet. Sync adds and removes lines; rollover carries them and asks about any past their confirm-by date; the Friday check walks them. Empty when everything delivered is confirmed.
 - <what> to <whom>, delivered <YYYY-MM-DD>, confirm by <YYYY-MM-DD, delivered + 5 business days>, confirmation shows as <reply, ticket comment, run, data check>
 
 ## Standup
 ### Say this
 3 to 5 sentences, one per project in priority order, as spoken: what moved, who the user is working with, what is next, what is parked. No ticket keys or technical detail.
 ### By project
-- <Project name> (<priority>) - <KEY>, <KEY>
+- <Project name> (<priority, else status>) - <KEY>, <KEY>
 	- Done: <what shipped, merged, approved or delivered since the last standup, one sentence>
 	- Live: <what is now live for customers, one sentence>   (only when something reached production)
 	- Next: <what happens today or next, one spoken sentence>
