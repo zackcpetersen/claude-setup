@@ -1,0 +1,6 @@
+path,root,type,required,pattern,enum,max_length,format,example,description
+policyNumber,Claim,string,No,^[A-Z0-9]{8}$,,,,NWC-AUTO-00123,Policy number
+lossTime,Claim,string,Yes,[0-2][0-9]:[0-5][0-9],,,,,Local time of loss
+driver,Claim,object,Yes,,,,,,
+driver.firstName,Claim,string,No,,,50,,,
+driver.gender,Claim,string,No,,M|F|X|U,,,,

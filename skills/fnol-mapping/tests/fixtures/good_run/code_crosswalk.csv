@@ -1,0 +1,5 @@
+code_list,source_path,source_value,source_label,target,target_value,unknown_value_rule,note
+gender,driver.gender,M,male,{party}.gender,male,store unknown and flag,
+gender,driver.gender,F,female,{party}.gender,female,store unknown and flag,
+gender,driver.gender,X,other,{party}.gender,other,store unknown and flag,
+gender,driver.gender,U,unknown,{party}.gender,unknown,store unknown and flag,

@@ -1,0 +1,45 @@
+{
+  "submissionId": "00000000-0000-4000-8000-000000000001",
+  "testClaim": false,
+  "policyNumber": "NWC-AUTO-00123",
+  "lossDate": "2026-01-15",
+  "lossTime": "17:45",
+  "lossDescription": "Rear-ended at a light; the other driver drove off!\nCourier is fine.",
+  "lossLocation": {"line1": "100 Example Street", "city": "Sampletown", "state": "ZZ", "postalCode": "00000", "country": "US"},
+  "reporter": {"firstName": "Pat", "lastName": "Placeholder", "email": "pat.placeholder@example.invalid"},
+  "driver": {
+    "firstName": "Pat",
+    "lastName": "Placeholder",
+    "dateOfBirth": "1990-01-01",
+    "gender": "X",
+    "phones": {
+      "mobile": {"number": "+15555550100", "smsOptIn": true},
+      "home": {"number": "+15555550101", "smsOptIn": false}
+    },
+    "licenseNumber": "FAKE0000001",
+    "licenseState": "ZZ"
+  },
+  "vehicle": {"make": "Examplecar", "model": "Demo", "year": 2020, "plate": "FAKE001", "plateState": "ZZ", "damageAreas": ["REAR"]},
+  "otherParties": [
+    {
+      "role": "DRIVER",
+      "person": {"firstName": "Sam", "lastName": "Sample"},
+      "insurer": {"companyName": "Example Mutual", "policyNumber": "EXM-0000000", "contactPhone": "+15555550199"}
+    }
+  ],
+  "policeReport": {
+    "reportNumber": "RPT-0000001",
+    "agency": "Sampletown Police",
+    "responders": [
+      {"officerName": "Officer One", "badgeNumber": "B0001"},
+      {"officerName": "Officer Two", "badgeNumber": "B0002"}
+    ]
+  },
+  "customData": [
+    {"label": "deliveryId", "value": "DLV-0000001"},
+    {"label": "merchantName", "value": "Example Bakery"}
+  ],
+  "attachments": [
+    {"fileName": "rear.jpg", "contentType": "image/jpeg", "url": "https://files.example.invalid/signed/abc?expires=86400"}
+  ]
+}

@@ -1,0 +1,19 @@
+code_list,code,label
+ROLE,CL,Claimant
+ROLE,IN,Insured driver
+ROLE,PX,Passenger
+CAUSE,RE,Rear end
+CAUSE,SS,Sideswipe
+CAUSE,BK,Backing
+COV,BI,Bodily injury
+COV,PD,Property damage
+COV,CO,Collision
+STATUS,O,Open
+STATUS,C,Closed
+TXN,PAY,Payment
+TXN,RES,Reserve change
+TXN,REC,Recovery
+COST,IND,Indemnity
+COST,EXP,Expense
+YN,Y,Yes
+YN,N,No

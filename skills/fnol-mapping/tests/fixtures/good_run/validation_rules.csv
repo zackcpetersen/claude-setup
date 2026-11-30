@@ -1,0 +1,7 @@
+rule_id,source_path,kind,customer_rule,our_rule,checklist,on_failure,evidence
+R1,policyNumber,pattern,^[A-Z0-9]{8}$,"^[A-Z0-9-]{1,30}$ optional; absent or blank stores the placeholder",A1;A2;A3;A4,reject 422,spec
+R2,lossTime,pattern,[0-2][0-9]:[0-5][0-9],^([01][0-9]|2[0-3]):[0-5][0-9]\z,A3;A4;A7,reject 422,spec
+R3,driver.gender,enum,M|F|X|U,same; unknown value stored as unknown,A8,accept and flag,spec
+R4,driver.firstName,length,maxLength 50,length only; no pattern,A5,reject 422,spec
+R5,(contract),required,401 bad key and 422 bad payload with the error body,same,A9,reject 422,spec
+R6,(generator),not_applicable,,schema is hand written for this intake,A6,,

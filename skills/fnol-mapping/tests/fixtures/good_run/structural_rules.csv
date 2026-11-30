@@ -1,0 +1,2 @@
+source_block,creates,role,record_id_rule,links_to,per_item,evidence
+driver,party,driver,driver-1,claim,No,spec:#/components/schemas/Claim

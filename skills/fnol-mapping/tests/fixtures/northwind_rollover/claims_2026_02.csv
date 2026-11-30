@@ -1,0 +1,3 @@
+record_type,claim_number,policy_number,insured_name,claimant_name,claimant_role,date_of_loss,report_date,loss_state,loss_city,cause_code,coverage_code,claim_status,status_date,txn_id,txn_date,txn_type,cost_category,paid_amount,reserve_amount,recovery_amount,adjuster_code,vehicle_vin,vehicle_year,litigation_flag,claimant_phone,claimant_postal_code,notes
+D,NWR00001,00000001,Northwind Couriers Fleet,Claimant Placeholder 01,CL,02/04/2023,02/05/2023,ZZ,Sampletown,SS,PD,O,02/14/2023,T900001,02/03/2024,PAY,IND,125.00,,,ADJ02,FAKEVIN0000000001,2015,N,5555550000,00000,
+D,NWR00200,00000003,Northwind Couriers Fleet,Claimant Placeholder 20,CL,06/04/2024,04/07/2024,ZZ,Sampletown,RE,BI,O,04/16/2024,T900002,04/08/2024,RES,IND,,2700.00,,ADJ01,FAKEVIN0000000003,2017,N,5555550002,00002,

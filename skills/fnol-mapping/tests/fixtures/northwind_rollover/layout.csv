@@ -1,0 +1,29 @@
+column_name,position,type,description,code_list
+record_type,1,text,D for a data row,
+claim_number,2,text,Prior administrator claim number,
+policy_number,3,text,Policy number,
+insured_name,4,text,Named insured,
+claimant_name,5,text,Claimant name,
+claimant_role,6,code,Claimant role,ROLE
+loss_date,7,date,Date of loss,
+report_date,8,date,Date reported to the administrator,
+loss_state,9,text,State of loss,
+loss_city,10,text,City of loss,
+cause_code,11,code,Cause of loss,CAUSE
+coverage_code,12,code,Coverage,COV
+claim_status,13,code,Claim status,STATUS
+status_date,14,date,Date of the current status,
+txn_id,15,text,Transaction id,
+txn_date,16,date,Transaction date,
+txn_type,17,code,Transaction type,TXN
+cost_category,18,code,Indemnity or expense,COST
+paid_amount,19,money,Amount paid on this transaction,
+reserve_amount,20,money,Reserve amount on this transaction,
+recovery_amount,21,money,Recovery amount on this transaction,
+adjuster_code,22,text,Administrator adjuster code,
+vehicle_vin,23,text,Vehicle VIN,
+vehicle_year,24,integer,Vehicle year,
+litigation_flag,25,code,In suit,YN
+claimant_phone,26,text,Claimant phone,
+claimant_postal_code,27,text,Claimant postal code,
+notes,28,text,Adjuster notes,

@@ -1,0 +1,6 @@
+path,surface,type,allowed_values,evidence
+policy_number,public,string,,schema.json:10
+time_of_loss,public,string,,schema.json:20
+claim_parties,public,array,,schema.json:30
+claim_parties[].first_name,public,string,,schema.json:31
+claim_parties[].gender,public,string,male|female|other|unknown,schema.json:32

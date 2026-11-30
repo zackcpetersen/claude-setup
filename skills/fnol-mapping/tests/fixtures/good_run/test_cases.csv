@@ -1,0 +1,13 @@
+case_id,rule_ids,kind,proves,input_shape,expected
+T1,R1,pass,hyphenated policy number accepted,14 characters with two hyphens,201
+T2,R1,fail,line break rejected,valid number then a trailing line break,422
+T3,R2,pass,last minute of the day,hour 23 minute 59,201
+T4,R2,fail,hour 24 rejected,hour 24 minute 00,422
+T5,R3,pass,known code,code X,201 with gender other
+T6,R3,fail,unknown code,code Z,201 with gender unknown and a flag
+T7,R4,pass,free text with punctuation,name with an apostrophe and a hyphen,201
+T8,R4,fail,too long,51 characters,422
+T9,R5,pass,good key,valid key,201
+T10,R5,fail,bad key,wrong key,401
+F1,,flow,intake then first sync keeps every mapped value,full sample,values read back unchanged
+F2,,flow,test claim stays out of assignment and feeds,claim with the test marker,no assignment no tasks no feed rows

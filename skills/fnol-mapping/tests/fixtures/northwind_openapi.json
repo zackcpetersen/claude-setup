@@ -1,0 +1,204 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Northwind Couriers FNOL API",
+    "version": "1.2.0",
+    "description": "Made-up example spec for tests. Northwind Couriers sends one claim per request when a courier reports an auto loss."
+  },
+  "paths": {
+    "/v1/claims": {
+      "post": {
+        "summary": "Submit a first notice of loss",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ClaimSubmission"}
+            }
+          }
+        },
+        "responses": {
+          "201": {"description": "Claim accepted. Body holds the claim number."},
+          "400": {"description": "Malformed JSON.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}},
+          "401": {"description": "Bad or missing API key."},
+          "422": {"description": "Payload failed validation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}}
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ClaimSubmission": {
+        "type": "object",
+        "required": ["submissionId", "lossDate", "lossTime", "lossDescription", "reporter", "driver", "vehicle"],
+        "properties": {
+          "submissionId": {"type": "string", "format": "uuid", "description": "Unique id for this submission. Re-sent submissions reuse it."},
+          "testClaim": {"type": "boolean", "description": "True when sent from the certification environment."},
+          "policyNumber": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]{8,12}$",
+            "description": "Policy number from the policy schedule, for example NWC-AUTO-00123. Optional; may be blank when the courier was not on a delivery.",
+            "example": "NWC-AUTO-00123"
+          },
+          "lossDate": {"type": "string", "format": "date", "description": "Date of loss."},
+          "lossTime": {"type": "string", "pattern": "[0-2][0-9]:[0-5][0-9]", "description": "Time of loss, 24 hour clock, local time at the loss location."},
+          "lossDescription": {"type": "string", "maxLength": 2000, "pattern": "^[A-Za-z0-9 .,'-]+$", "description": "What happened, in the courier's words."},
+          "lossLocation": {"$ref": "#/components/schemas/Address"},
+          "reporter": {"$ref": "#/components/schemas/Person"},
+          "driver": {"$ref": "#/components/schemas/Driver"},
+          "vehicle": {"$ref": "#/components/schemas/Vehicle"},
+          "otherParties": {"type": "array", "items": {"$ref": "#/components/schemas/OtherParty"}},
+          "injuries": {"type": "array", "items": {"$ref": "#/components/schemas/Injury"}},
+          "policeReport": {"$ref": "#/components/schemas/PoliceReport"},
+          "customData": {
+            "type": "array",
+            "description": "Partner fields as label and value pairs. Labels in use: deliveryId, merchantName, orderValue.",
+            "items": {
+              "type": "object",
+              "required": ["label", "value"],
+              "properties": {
+                "label": {"type": "string"},
+                "value": {"type": "string"}
+              }
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "description": "Photos and documents. The url is signed and expires 24 hours after the claim is sent.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fileName": {"type": "string"},
+                "contentType": {"type": "string", "enum": ["image/jpeg", "image/png", "application/pdf"]},
+                "url": {"type": "string", "format": "uri"}
+              }
+            }
+          }
+        }
+      },
+      "Person": {
+        "type": "object",
+        "properties": {
+          "firstName": {"type": "string", "maxLength": 50},
+          "lastName": {"type": "string", "maxLength": 50},
+          "dateOfBirth": {"type": "string", "format": "date"},
+          "gender": {"type": "string", "enum": ["M", "F", "X", "U"], "description": "M male, F female, X other, U unknown."},
+          "email": {"type": "string", "format": "email"},
+          "phones": {
+            "type": "object",
+            "properties": {
+              "mobile": {"$ref": "#/components/schemas/Phone"},
+              "home": {"$ref": "#/components/schemas/Phone"},
+              "work": {"$ref": "#/components/schemas/Phone"}
+            }
+          },
+          "address": {"$ref": "#/components/schemas/Address"}
+        }
+      },
+      "Driver": {
+        "allOf": [
+          {"$ref": "#/components/schemas/Person"},
+          {
+            "type": "object",
+            "properties": {
+              "licenseNumber": {"type": "string"},
+              "licenseState": {"type": "string", "pattern": "^[A-Z]{2}$"}
+            }
+          }
+        ]
+      },
+      "Phone": {
+        "type": "object",
+        "properties": {
+          "number": {"type": "string", "pattern": "^\\+?[0-9]{10,15}$"},
+          "smsOptIn": {"type": "boolean"}
+        }
+      },
+      "Address": {
+        "type": "object",
+        "properties": {
+          "line1": {"type": "string"},
+          "line2": {"type": "string"},
+          "city": {"type": "string"},
+          "state": {"type": "string", "pattern": "^[A-Z]{2}$"},
+          "postalCode": {"type": "string", "pattern": "^[0-9]{5}$"},
+          "country": {"type": "string", "enum": ["US"]}
+        }
+      },
+      "Vehicle": {
+        "type": "object",
+        "required": ["vin", "make", "model"],
+        "properties": {
+          "vin": {"type": "string", "pattern": "^[A-HJ-NPR-Z0-9]{17}$", "description": "Optional. Leave out when the courier does not know it."},
+          "make": {"type": "string"},
+          "model": {"type": "string"},
+          "year": {"type": "integer", "minimum": 1980},
+          "plate": {"type": "string"},
+          "plateState": {"type": "string", "pattern": "^[A-Z]{2}$"},
+          "damageAreas": {"type": "array", "items": {"type": "string", "enum": ["FRONT", "REAR", "LEFT", "RIGHT", "ROOF", "UNDERCARRIAGE"]}}
+        }
+      },
+      "OtherParty": {
+        "type": "object",
+        "properties": {
+          "role": {"type": "string", "enum": ["DRIVER", "PASSENGER", "PEDESTRIAN", "OWNER", "WITNESS"]},
+          "person": {"$ref": "#/components/schemas/Person"},
+          "vehicle": {"$ref": "#/components/schemas/Vehicle"},
+          "insurer": {
+            "type": "object",
+            "properties": {
+              "companyName": {"type": "string"},
+              "policyNumber": {"type": "string"},
+              "contactPhone": {"type": "string"},
+              "contactEmail": {"type": "string", "format": "email"},
+              "address": {"$ref": "#/components/schemas/Address"}
+            }
+          }
+        }
+      },
+      "Injury": {
+        "type": "object",
+        "properties": {
+          "personName": {"type": "string", "description": "Name of the injured person, as written by the courier."},
+          "severity": {"type": "string", "enum": ["NONE", "MINOR", "MODERATE", "SEVERE", "FATAL"]},
+          "description": {"type": "string"},
+          "transportedToHospital": {"type": "boolean"}
+        }
+      },
+      "PoliceReport": {
+        "type": "object",
+        "properties": {
+          "reportNumber": {"type": "string"},
+          "agency": {"type": "string"},
+          "responders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "officerName": {"type": "string"},
+                "badgeNumber": {"type": "string"}
+              }
+            }
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "errorCode": {"type": "string"},
+          "message": {"type": "string"},
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {"type": "string"},
+                "reason": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

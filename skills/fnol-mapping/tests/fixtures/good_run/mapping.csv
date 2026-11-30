@@ -1,0 +1,6 @@
+source_path,applies_to,target,target_surface,mapping_status,transform,code_list,in_raw_note,personal_data,confidence,review_flag,review_reason,open_question,owner,evidence
+policyNumber,,policy_number,public,Direct,Copy as sent; placeholder when absent,,No,No,High,No,,,,schema.json:10
+lossTime,,time_of_loss,public,Transform,Combine with date in the loss location time zone,,No,No,Medium,Yes,ambiguous,Which time zone is lossTime in?,customer contact,schema.json:20
+driver,,claim_parties,public,Structural,Creates the driver party,,No,No,High,No,,,,schema.json:30
+driver.firstName,,{party}.first_name,public,Direct,Copy,,No,Yes,High,Yes,personal_data,,,schema.json:31
+driver.gender,,{party}.gender,public,Transform,crosswalk gender,gender,No,Yes,High,Yes,personal_data,,,schema.json:32
