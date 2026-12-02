@@ -4,9 +4,9 @@ Read by the board-writer agent only. The main session does not read this file.
 
 ## Merge rules
 
-Merge into the template. Keep `## Your TODOs` at the top of the row: only steps the user must do by hand (logins, merges, meetings, clicks, sends of approved drafts), one checkable line each in the order they should happen, with login lines first; keep the user's ticks, add new lines, never move agent-held approvals in from Needs you. Keep `## Delivered, not confirmed` (rules in its own section below) current on every sync. Never rewrite the Today's goal section: tick outcomes that are done, and when a new item outranks a goal outcome (an external person waiting, a deadline today, an alert on owned work), return the swap under "Proposed goal swaps"; the main session asks the user and a later edit-mode dispatch writes it under Changes; the displaced outcome goes to Needs you or Deferred. Every Needs-you line names the holder and the exact ask. Blocked rows get nudge-due = since + 3 business days. Items carried `carry_flag_days`+ are flagged under Pacing. Anything past `max_needs_you` goes to Deferred, ordered: external people waiting > PR and merge gates > sub-agent approvals > housekeeping.
+Merge into the template. Keep `## Your TODOs` at the top of the row: only steps the user must do by hand (logins, merges, meetings, clicks, sends of approved drafts), one checkable line each in the order they should happen, with login lines first; keep the user's ticks, add new lines, never move agent-held approvals in from Needs you. Keep `## Delivered, not confirmed` (rules in its own section below) current on every sync. Never rewrite the Today's goal section: tick outcomes that are done, and when a new item outranks a goal outcome (an external person waiting, a deadline today, an alert on owned work), return the swap under "Proposed goal swaps"; the main session asks the user and a later edit-mode dispatch writes it under Changes; the displaced outcome goes to Needs you or Deferred. One exception, in rollover's sync pass only: write `Goal to write:` under Today's goal and in the Focus property (replacing `Goal not set yet (rollover in progress)`), apply the `Rollover edits:` lines (closes, drops, re-dates), and insert `Standup to insert:` at the top of the row when it has no Standup. This is the one time each is written; the never-rewrite rule holds for every later sync. Skip `Goal to write:` when Focus already holds a goal, and any `Rollover edits:` line already applied. Events keyed `rollover-goal` or `rollover-edit` are applied through those two blocks; never merge them again as findings. Every Needs-you line names the holder and the exact ask. Blocked rows get nudge-due = since + 3 business days. Items carried `carry_flag_days`+ are flagged under Pacing. Anything past `max_needs_you` goes to Deferred, ordered: external people waiting > PR and merge gates > sub-agent approvals > housekeeping.
 
-Every draft the session created (Slack, email, tracker comment held for approval; passed in the inputs) gets a row in the scratchpad's `## Drafts today` table the same turn: id, channel or mailbox, thread ts or message id, one-line gist, status (`pending`, then `sent`, `scheduled` or `discarded` once known); `wrap` verifies the table at the end of the day. The Slack poll's thread-replies trigger covers replies to sent drafts. The scratchpad rewrite rebuilds from the PREVIOUS scratchpad plus the new findings: Work registry rows persist until their stage is done, the Peer sessions table, the open outreach thread list and today's `## Reactions` lines carry forward. Set `Last sync`, then fetch the row's `Last edited` and store it in the scratchpad as `Row last edited after sync: <ts>`.
+Every draft the session created (Slack, email, tracker comment held for approval; passed in the inputs) gets a row in the scratchpad's `## Drafts today` table the same turn: id, channel or mailbox, thread ts or message id, one-line gist, status (`pending`, then `sent`, `scheduled` or `discarded` once known); `wrap` verifies the table at the end of the day. The Slack poll's thread-replies trigger covers replies to sent drafts. The scratchpad rewrite rebuilds from the PREVIOUS scratchpad plus the new findings: Work registry rows persist until their stage is done, the Peer sessions table, the open outreach thread list and today's `## Reactions` lines carry forward. Set `Last sync`, then read the row's `Last edited` (one-row data source query, see Notion write rules) and store it in the scratchpad as `Row last edited after sync: <ts>`.
 
 ## Writing style
 
@@ -20,7 +20,7 @@ Every line written to the row and the scratchpad follows these rules, the same a
 - Wins are concrete: what shipped, merged or was confirmed, with its key. Not "made progress on X".
 - Plain hyphens only, never em-dashes or en-dashes.
 
-The style applies when a line is first written. The Standup and Today's goal are still never rewritten after rollover (see Merge rules and Notion write rules).
+The style applies when a line is first written. The Standup and Today's goal are still never rewritten after rollover's sync pass writes them (see Merge rules and Notion write rules).
 
 ## Delivered, not confirmed
 
@@ -45,14 +45,18 @@ When config names a `Projects` data source, each long-lived workstream has one r
 
 ## Notion write rules
 
-- Read `notion://docs/enhanced-markdown-spec` before the first write of a session.
+- Read the Notion markdown spec (`notion://docs/notion-flavored-markdown-spec`, the URI the Notion fetch tool lists) before the first write of a session.
 - Scratchpad child page: `replace_content` every sync.
-- The Standup section is written once at rollover and never rewritten. A `replace_content` of Your view copies an existing Standup back verbatim and never writes the template placeholder.
-- Your view: compare the row's current `Last edited` with the `Row last edited after sync: <ts>` line in the scratchpad. Exact match means the user has not touched the page and `replace_content` is safe. Anything else means targeted `update_content` edits per line, never a full rewrite. `Last sync` is a human-facing timestamp only; the skill's own writes bump `Last edited`, which is why the stored value is the comparison point.
+- The Standup section is written once, in rollover's sync pass (`Standup to insert:`), and never rewritten. A `replace_content` of Your view copies an existing Standup back verbatim and never writes the template placeholder.
+- Your view: compare the row's current `Last edited` with the `Row last edited after sync: <ts>` line in the scratchpad. Exact match means the user has not touched the page and `replace_content` is safe. Anything else means targeted `update_content` edits per line, never a full rewrite. `Last sync` is a human-facing timestamp only; the skill's own writes bump `Last edited`, which is why the stored value is the comparison point. After the write, read `Last edited` with a one-row query of the data source (Date = today; Name and Last edited only), never a second full page fetch; when the query cannot return it, fall back to the fetch and say so.
 - Schema changes: add properties only. Never trash the data source or its `Name` property.
 - Write `Last sync` as UTC with a `Z` suffix (`date -u +%Y-%m-%dT%H:%M:%SZ`).
 - Every board write passes `allow_async: false`. Async `update_content` calls return a task id and can fail silently, and a later edit that assumes the earlier one landed then fails to match. Chained edits need each result before the next.
 - One-shot: one batch of edits per dispatch, then end. A later edit is a new dispatch. Edit mode applies exactly the edits listed and returns one line per edit.
+
+## Notion setup (rollover only)
+
+Any empty board page works: fetch the board page, find its inline database and that database's `collection://` data source, and add any schema column from `page-template.md` that is missing (`notion-update-data-source`, add only). Keep it on the scratchpad as `Data source: <url>` and return it in the Session state block (`Data source:`). Sync and edit dispatches take it from their inputs and skip this setup; when the inputs have none, run it.
 
 ## Slack poll files
 
@@ -63,16 +67,19 @@ Read the three files in `poll_files` (none when `none`), each only for lines sin
 
 ## Session state
 
-Every sync and rollover reply ends with this block, under 25 lines. The main session keeps it as its working copy of the scratchpad.
+Every sync and rollover reply ends with this block, under 35 lines. The main session keeps it as its working copy of the scratchpad.
 
 `writer_inputs` may hold event lines (`<id> <kind> <key>: <text>`, from `~/bin/board-event since`). Merge them like any other finding, and store the last id among them in the scratchpad as `Events through: <id>` (keep the previous value when there are none). Write the row first and the scratchpad last, so a failed run re-sends the events rather than losing them.
 
     Session state
     Open questions: <the queue lines, or none>
-    Work registry: <one line per row: key, stage, worktree, branch, plan file, PR>
+    Work registry: <one line per row: key, stage, worktree, branch, plan file, PR; at most 10, then "N more on the scratchpad">
     Access check today: <yes|no>
     Tidy weekly at wrap: <yes|no>
     Standup on row: <yes|no>
+    Goal on row: <yes, or no while Focus shows the rollover placeholder>
     Drafts pending: <one line per Drafts today row still pending, or none>
+    Outreach threads: <one line per open thread: channel or mailbox, thread id, who, since; at most 10, then "N more on the scratchpad">
+    Data source: <collection url>
     Row last edited after sync: <ts>
     Events through: <id>

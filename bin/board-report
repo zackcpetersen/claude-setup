@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""board-report: where board gatherers keep their full reports, one folder per local day in
+~/.claude/board-reports/ (or BOARD_REPORTS_DIR). `save` is the one write a read-only gatherer may make;
+`latest` finds a report, `compare` is the model-free pass, fail or skip check of one report against another, `prune` drops
+old days. Exit 0 ok, 1 nothing found, 2 usage error. See skills/board/SKILL.md."""
+
+import argparse
+import os
+import re
+import shutil
+import sys
+import tempfile
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+NAME_RE = re.compile(r"^[a-z0-9-]{1,40}$")
+FILE_RE = re.compile(r"^(?P<name>[a-z0-9-]{1,40})-(?P<stamp>\d{8}T\d{6}Z)(?:-(?P<n>\d+))?\.md$")
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MAX_BYTES = 256 * 1024
+
+# keys `compare` pulls from a report, each word-bounded
+TRACKER_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d{2,}\b")
+TRACKER_STOP = {"UTF-8", "UTF-16", "UTF-32", "ISO-8601", "ISO-8859", "SHA-256", "SHA-512", "AES-256",
+                "RFC-3339", "TLS-12", "HTTP-11", "PEP-8", "PEP-20", "WCAG-21"}
+PR_RE = re.compile(r"(?<![#&])#(\d+)\b|\bPR (\d+)\b")
+TS_RE = re.compile(r"\b\d{10}\.\d{6}\b")
+GMAIL_RE = re.compile(r"\b[0-9a-f]{16}\b")
+GMAIL_LINE_RE = re.compile(r"\b(thread|message|msg)\b", re.IGNORECASE)
+# must-have sections per report kind (the name before any -trial or -old): compared as (key, section) pairs,
+# matched by case-insensitive prefix. Other sections only need the key somewhere in the other report.
+MUST = {
+    "tracker": ["Table A", "Things that look off", "Stale snapshots", "Activity since"],
+    "slack": ["Waiting on user", "Waiting on others", "Commitments", "Nudges"],
+    "email": ["Waiting on user", "Waiting on others"],
+}
+# every section name the gatherer prompts define. Inside a must-have section, a bold lead that is not one of
+# these (a "**Note:**") does not end the section; a markdown heading or a known name does.
+KNOWN_SECTIONS = sorted({s for v in MUST.values() for s in v} | {
+    "Table B", "Table C", "Epic rollups", "Dates in the next", "Closed this week", "Unread notifications",
+    "Epic PRs by others", "Named branch states", "Dependabot", "Proposals", "Posts sent", "Alerts possibly unhandled",
+    "Sent since", "Automated mail", "Coverage", "Commitments made"})
+OTHER_MISSING_MAX = 2
+HEADING_RE = re.compile(r"^\s*(#{1,6}\s+(?P<h>.+?)\s*#*\s*$|\*\*(?P<b>[^*]+?):?\*\*)")
+
+
+class Invalid(Exception):
+    """A usage or validation error: exit 2."""
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def reports_dir():
+    return Path(os.environ.get("BOARD_REPORTS_DIR") or Path.home() / ".claude" / "board-reports")
+
+
+def local_day(now):
+    return now.astimezone().date()
+
+
+def check_name(name):
+    if not NAME_RE.match(name or ""):
+        raise Invalid(f"name must match {NAME_RE.pattern}, got {name!r}")
+
+
+def save(args):
+    check_name(args.name)
+    day = args.date or local_day(utcnow()).isoformat()
+    if not DAY_RE.match(day):
+        raise Invalid(f"--date needs YYYY-MM-DD, got {day!r}")
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise Invalid(f"--date is not a real day: {day!r}")
+    data = sys.stdin.buffer.read(MAX_BYTES + 1)
+    if not data.strip():
+        raise Invalid("empty report on stdin")
+    if len(data) > MAX_BYTES:
+        raise Invalid(f"report is over {MAX_BYTES} bytes")
+    folder = reports_dir() / day
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = utcnow().strftime("%Y%m%dT%H%M%SZ")
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        n = 1
+        while True:  # two saves of one name in the same second get -2, -3: never overwrite a report
+            path = folder / (f"{args.name}-{stamp}.md" if n == 1 else f"{args.name}-{stamp}-{n}.md")
+            try:
+                os.link(tmp, path)
+                break
+            except FileExistsError:
+                n += 1
+        os.unlink(tmp)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    print(f"saved {path} {len(data)}")
+    return 0
+
+
+def all_reports(name):
+    """(stamp, path) of every saved report with this name, newest first, sorted by the UTC stamp only."""
+    root = reports_dir()
+    out = []
+    if not root.is_dir():
+        return out
+    for folder in root.iterdir():
+        if not (folder.is_dir() and DAY_RE.match(folder.name)):
+            continue
+        for f in folder.iterdir():
+            m = FILE_RE.match(f.name)
+            if m and m.group("name") == name:
+                out.append(((m.group("stamp"), int(m.group("n") or 1)), f))
+    return sorted(out, reverse=True)
+
+
+def find_latest(name, before_today=False, max_age_days=None, today_only=False):
+    check_name(name)
+    today_d = local_day(utcnow())
+    today = today_d.isoformat()
+    oldest = (today_d - timedelta(days=max_age_days)).isoformat() if max_age_days is not None else ""
+    for _stamp, path in all_reports(name):
+        day = path.parent.name
+        if (before_today and day >= today) or (today_only and day != today) or day < oldest:
+            continue
+        return path
+    return None
+
+
+def latest(args):
+    if args.max_age_days is not None and args.max_age_days < 0:
+        raise Invalid("--max-age-days must be 0 or more")
+    path = find_latest(args.name, args.before_today, args.max_age_days)
+    if path is None:
+        print(f"no {args.name} report{' before today' if args.before_today else ''}"
+              f"{f' within {args.max_age_days} days' if args.max_age_days is not None else ''}", file=sys.stderr)
+        return 1
+    print(path)
+    return 0
+
+
+def resolve(ref):
+    """A path, or a name meaning its latest report saved today (never an older day's file)."""
+    p = Path(ref).expanduser()
+    if p.is_file():
+        return p
+    if NAME_RE.match(ref):
+        found = find_latest(ref, today_only=True)
+        if found:
+            return found
+    raise Invalid(f"no report file, or report named {ref!r} saved today")
+
+
+def report_kind(path):
+    m = FILE_RE.match(path.name)
+    return (m.group("name") if m else path.stem).split("-")[0]
+
+
+def starts_with_any(section, names):
+    low = section.lower()
+    return any(low.startswith(n.lower()) for n in names)
+
+
+def extract_keys(text, must=()):
+    """{key: [every section it appears in, in order]}. A section is the nearest markdown heading, or line that
+    starts with bold text, at or above the key. Keys on the heading line itself count too."""
+    keys = {}
+    section = "(top)"
+    for line in text.splitlines():
+        m = HEADING_RE.match(line)
+        if m:
+            name = (m.group("h") or m.group("b")).strip().rstrip(":")
+            sticky = m.group("b") and starts_with_any(section, must) and not starts_with_any(name, KNOWN_SECTIONS)
+            if not sticky:
+                section = name
+        found = [k for k in TRACKER_RE.findall(line) if k not in TRACKER_STOP]
+        found += [f"#{a or b}" for a, b in PR_RE.findall(line)]
+        found += TS_RE.findall(line)
+        if GMAIL_LINE_RE.search(line):
+            found += GMAIL_RE.findall(line)
+        for k in found:
+            sections = keys.setdefault(k, [])
+            if section not in sections:
+                sections.append(section)
+    return keys
+
+
+def must_of(section, must):
+    low = section.lower()
+    for m in must:
+        if low.startswith(m.lower()):
+            return m
+    return None
+
+
+def compare(args):
+    a_path, b_path = resolve(args.a), resolve(args.b)
+    days = {p.parent.name for p in (a_path, b_path) if DAY_RE.match(p.parent.name)}
+    if len(days) > 1:
+        raise Invalid(f"reports are from different days ({', '.join(sorted(days))}); pass the exact paths from one run")
+    if not all(DAY_RE.match(p.parent.name) for p in (a_path, b_path)):
+        print("warning: a report is not in a day folder, so the same-day check was not made", file=sys.stderr)
+    kind = report_kind(a_path)
+    if not args.must and kind not in MUST:
+        raise Invalid(f"unknown report kind {kind!r} (known: {', '.join(MUST)}); pass --must <section> to compare it")
+    must = args.must or MUST[kind]
+    a = extract_keys(a_path.read_text(errors="replace"), must)
+    b = extract_keys(b_path.read_text(errors="replace"), must)
+    b_pairs = {(k, must_of(s, must)) for k, secs in b.items() for s in secs if must_of(s, must)}
+    a_pairs = {(k, must_of(s, must)) for k, secs in a.items() for s in secs if must_of(s, must)}
+    must_missing, other_missing = set(), set()
+    for k, secs in a.items():
+        for s in secs:  # one line per section, so a must-have section never hides behind another
+            m = must_of(s, must)
+            if m and (k, m) not in b_pairs:
+                must_missing.add((k, m))
+                print(f"missing {k} {s} [must]")
+            elif not m and k not in b:
+                other_missing.add(k)
+                print(f"missing {k} {s}")
+    extra = [k for k in b if k not in a]
+    for k in extra:
+        for s in b[k]:
+            print(f"extra {k} {s}")
+    print(f"summary must_missing={len(must_missing)} other_missing={len(other_missing)} extra={len(extra)} "
+          f"keys={len(a)} must_keys={len(a_pairs)}")
+    if must and not a_pairs:
+        verdict = "skip (no must-have keys in the first report)"
+    elif must_missing or len(other_missing) > OTHER_MISSING_MAX:
+        verdict = "fail"
+    else:
+        verdict = "pass"
+    print(f"verdict {verdict}")
+    return 0
+
+
+def prune(args):
+    if args.keep_days < 1:
+        raise Invalid("--keep-days must be 1 or more")
+    root = reports_dir()
+    if not root.is_dir():
+        return 0
+    cutoff = (local_day(utcnow()) - timedelta(days=args.keep_days - 1)).isoformat()
+    removed = 0
+    for folder in root.iterdir():
+        if folder.is_dir() and DAY_RE.match(folder.name) and folder.name < cutoff:
+            shutil.rmtree(folder)
+            removed += 1
+    print(f"pruned {removed} day folder{'s' if removed != 1 else ''}")
+    return 0
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="board-report", description="Saved board gatherer reports.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("save", help="save stdin as a report: save <name>")
+    s.add_argument("name")
+    s.add_argument("--date", help="folder day YYYY-MM-DD, for tests and seeding only")
+    s.set_defaults(func=save)
+    lt = sub.add_parser("latest", help="print the newest report path: latest <name>")
+    lt.add_argument("name")
+    lt.add_argument("--before-today", action="store_true", help="only reports from earlier days")
+    lt.add_argument("--max-age-days", type=int, help="only reports from day folders at most this many days old")
+    lt.set_defaults(func=latest)
+    c = sub.add_parser("compare", help="keys in a that b is missing: compare <a> <b> (paths or names)")
+    c.add_argument("a")
+    c.add_argument("b")
+    c.add_argument("--must", action="append", help="a must-have section prefix (repeatable); default by report kind")
+    c.set_defaults(func=compare)
+    pr = sub.add_parser("prune", help="drop day folders older than --keep-days")
+    pr.add_argument("--keep-days", type=int, default=14)
+    pr.set_defaults(func=prune)
+    return p
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except Invalid as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"warning: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

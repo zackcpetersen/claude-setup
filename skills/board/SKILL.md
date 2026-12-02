@@ -25,34 +25,35 @@ Read only the file for the mode being run.
 
 ## Config
 
-Read `~/.claude/config/board.md` (its `### Work board` section); on older installs the same section is in `~/.claude/CLAUDE.md`. It holds every machine-specific value (the list and formats are in claude-setup's `config/board.example.md`); access checks live in `~/.claude/auth-checks.json` (the `daily-auth` skill). Nothing in this skill names a company, person, channel, ticket or path.
+Read `~/.claude/config/board.md` (its `### Work board` section); on older installs the same section is in `~/.claude/CLAUDE.md`. It holds every machine-specific value (the list and formats are in claude-setup's `config/board.example.md`); access checks live in `~/.claude/auth-checks.json` (the `daily-auth` skill). A missing Token savers line means its default. Nothing in this skill names a company, person, channel, ticket or path.
 
 If the section or the Notion page line is missing, stop with: "Add ~/.claude/config/board.md (copy config/board.example.md from claude-setup) and set the board page."
 
 The watch steps below (the Slack poll and `wait-for pr`) run only when `~/.claude/config/watch.md` exists (or, on older installs, a `### Watches` section in `~/.claude/CLAUDE.md`); without it, skip them. The Slack poll (`~/bin/wait-for slack`, see the `watch` skill) runs only when that section says `Slack poll: on`. Start it at rollover and again whenever the session resumes after `/clear`, if it is not already running.
 
-Notion setup happens on every run, so any empty page works: fetch the page, find its inline database and that database's `collection://` data source, and add any schema column from `page-template.md` that is missing (`notion-update-data-source`, add only). Cache the data source url in the scratchpad for the day.
+Notion setup (schema columns, any empty page works) runs in the rollover writer (writer.md); its data source url comes back as the Session state block's `Data source:` line.
 
 ## Dispatching agents
 
 The main session never reads `dispatch-prompts.md` or `page-template.md`. Each agent reads its own section. Dispatch with a short prompt in this shape:
 
-    Read the section "## <name>" of ~/.claude/skills/board/dispatch-prompts.md in full: its fenced block, which ends at the closing fence (headings inside the block are part of it), is your task. Replace each {{placeholder}} with the value given below.
+    Read the section "## <name>" of <skill_dir>/dispatch-prompts.md in full: its fenced block, which ends at the closing fence (headings inside the block are part of it), is your task. Replace each {{placeholder}} with the value given below.
     Values:
     <key>: <value>
     ...
 
-Pass `model` and `subagent_type` as the section heading says. Give every key in that section's "needs" list below; the agent stops with BLOCKED naming any needed key that is missing, rather than guessing. Values that are long (gatherer reports for the standup) are pasted under their key. Values that live on the scratchpad page (registry rows, outreach threads, drafts today) are not pasted: pass `scratchpad_url` and the agent reads the section it needs. `standup-builder` is the one exception to "uses no tools": it reads its own section, then uses no other tool.
+`<skill_dir>` is `~/.claude/skills/board` (or a worktree copy, to test). Pass `model` and `subagent_type` as the section heading says (a gatherer's model comes from config). Give every key in that section's "needs" list below; the agent stops with BLOCKED naming any needed key that is missing, rather than guessing. Gatherer reports go as `report_files` (paths), never pasted; the main session never reads a report file (a one-shot reader returns one section when needed). Registry rows and outreach threads come from the Session state block, pasted; other scratchpad values (drafts today) are read by the agent from `scratchpad_url`. `standup-builder` reads only its section and the report files.
 
 Needs, per section:
-- tracker-status: user_name, today, tracker_site, tracker_mcp_prefix, tracker_project, tracker_epics, since_date
-- github-status: user_name, today, github_org, worktree_config, worktree_script, since_date, scratchpad_url, epic_child_keys, running_waits, declined
-- slack-status: user_name, today, slack_user_id, slack_channels, since_date, oncall, scratchpad_url, declined
-- email-status: user_name, today, email_address, email_mcp_prefix, since_date, scratchpad_url
+- every gatherer: report_mode, trial, plus:
+- tracker-status: user_name, today, tracker_site, tracker_mcp_prefix, tracker_project, tracker_epics, since_date, tracker_gather, closeout_check
+- github-status: user_name, today, github_org, tracker_epics, worktree_config, worktree_script, since_date, scratchpad_url, registry_rows, running_waits, declined
+- slack-status: user_name, today, slack_user_id, slack_channels, since_date, oncall, scratchpad_url, outreach_threads, declined
+- email-status: user_name, today, email_address, email_mcp_prefix, since_date, scratchpad_url, outreach_threads
 - drafts-check: user_name, today, slack_user_id, email_address, scratchpad_url
 - source-check: user_name, today, slack_user_id, tracker_site, tracker_mcp_prefix, overdue_deliveries, due_asks
 - tidy-board-check: user_name, today, today_row, projects, carry_flag_days, loose_ends, loose_ends_age
-- standup-builder: user_name, tracker_epics, prev_rollover_time, projects, prev_done_today, tracker_report, github_report, slack_report, email_report, confirmed_goal, carried_needs_you, blocked_rows
+- standup-builder: user_name, tracker_epics, prev_rollover_time, projects, prev_done_today, report_files, confirmed_goal, carried_needs_you, blocked_rows
 - board-writer: user_name, today, mode, row_url, scratchpad_url, board_page, poll_files, writer_inputs
 - Planner, Implementer, Reviewer, PR agent: ticket, worktree_path, repo, plus ticket_url (Reviewer), approval_notes (Implementer), approved_files (PR agent)
 
@@ -67,24 +68,22 @@ Placeholder sources (board config means `~/.claude/config/board.md`, or on older
 | `since_date` | the previous row's Date, else 7 days ago |
 | `today` | local `date +%F` |
 | `approved_files` | the user's ship-it turn |
-| `epic_child_keys` | the child keys under `tracker_epics` listed under those epics in the previous scratchpad's "Epic rollups" section, never from the project fallback (empty on the first run or when `tracker_epics` is empty; the GitHub gatherer then skips step 4) |
-| `registry_rows`, `outreach_threads`, `drafts_today` | read by the agent from `scratchpad_url`; empty on the first run, which the prompts tolerate |
+| `registry_rows`, `outreach_threads` | the Session state block, pasted (`none` on the first run); after `/clear`, `see scratchpad`. When the outreach list is cut short, say so: the agent reads the rest from `scratchpad_url` |
+| `report_mode`, `trial`, `tracker_gather`, `closeout_check` | config `Gatherer reports` (default `files`), `yes` only for a trial shadow, `Tracker gather` (`delta`), `Tracker close-out check` (`friday`) |
 | peer answers | the Session state block or the previous scratchpad |
 | `oncall` | the `Oncall` line of board config (`yes` or `no`) |
 | `email_mcp_prefix`, `email_address` | the `Email` line of board config; when absent, skip the email gatherer |
 | `slack_user_id`, `slack_channels`, `tracker_project`, `tracker_epics`, `github_org`, `worktree_config`, `worktree_script` | board config |
-| `prev_done_today`, `prev_rollover_time` | the previous row's Done today section, and the `Rollover started:` line in its scratchpad's Rollover log (else its Date at 00:00 UTC) |
 | `declined` | the `declined` keys in the watch-slack state file (board config), dropping any older than 7 days; `none` when the file is missing |
 | `running_waits` | the main session's list of running `~/bin/wait-for` commands; `none` when there are none |
-| `tracker_report`, `github_report`, `slack_report`, `email_report` | this rollover's gatherer replies, verbatim |
-| `confirmed_goal`, `carried_needs_you`, `blocked_rows` | the new row's Today's goal, Needs you and Blocked sections after the carry |
-| `projects` | the Projects data source when configured: one line per row with name, Priority (or Status when the data source has no Priority column) and the ticket keys named on its page |
+| `report_files` | the `Report:` paths this run's gatherers returned (an inline fallback reply is pasted) |
+| `confirmed_goal`; `carried_needs_you`, `blocked_rows`, `prev_done_today`, `prev_rollover_time`, `projects` | the goal answer; the rollover writer's return |
 | `overdue_deliveries`, `due_asks` | the rollover writer's return (the Overdue deliveries and Due asks lists); `none` when empty |
 | `today_row`, `carry_flag_days`, `loose_ends`, `loose_ends_age` | today's row url, the WIP limits line of board config, the `Loose ends` lines of `~/.claude/config/tidy.md` |
 | `scratchpad_url`, `row_url`, `board_page` | today's scratchpad page, today's row, the `Board page` config line |
 | `mode` | sync, rollover or edit |
-| `poll_files` | paths of `slack-poll-triage.jsonl`, `slack-poll-held.jsonl` and `slack-poll-digest.jsonl` next to the poll state file, or `none` |
-| `writer_inputs` | gatherer replies plus the main session's decisions (sync step 3), or the exact edits (edit mode) |
+| `poll_files` | the triage, held and digest `slack-poll-*.jsonl` paths next to the poll state file, or `none` |
+| `writer_inputs` | `report_files`, the gatherer summaries and the main session's decisions (sync step 3), or the exact edits (edit mode); always the `Data source:` line |
 | `ticket`, `worktree_path`, `repo` | the registry row or the start command; `ticket` is the ticket key, or the short name in a no-ticket repo |
 
 
@@ -115,11 +114,11 @@ Runs once per day, before the first gatherer dispatch: at rollover, on the first
 
 ## sync
 
-1. Read config and do the Notion setup above. Find the row with `Status = Open` (query the data source; fall back to fetching it). If none, or its Date is not local `date +%F`, run rollover first. If more than one row is Open, keep the newest and close the rest.
-2. Run the access check if it has not run today. Then in ONE message dispatch four Explore gatherers (see Dispatching agents): `tracker-status` (opus), `slack-status` (opus), `github-status` (sonnet), `email-status` (sonnet; skipped when config has no `Email` line). Fill `{{oncall}}` from config; when it is `no`, the slack gatherer skips alert channels and nothing alert-shaped (monitors, error-tracker issues, alert tickets) goes on the page. Read `MEMORY.md` inline. Message idle peer sessions with the handoff ask only on rollover or `--sessions`; otherwise reuse the scratchpad's last answer marked "as of <time>". Never wait on a peer reply to write the page.
+1. Read config. Find the row with `Status = Open` by querying the data source from the Session state block's `Data source:` line (when missing, fetch the board page for it). If none, or its Date is not local `date +%F`, run rollover first. If more than one row is Open, keep the newest and close the rest.
+2. Run the access check if it has not run today. Then in ONE message dispatch four Explore gatherers (see Dispatching agents): `tracker-status`, `slack-status`, `github-status`, `email-status` (skipped when config has no `Email` line), each on its model from config `Gatherer models` (default tracker opus, slack opus, github sonnet, email sonnet). At rollover, while `Model trial:` is not `none`, also run each named gatherer on its trial model with `trial: yes`. Fill `{{oncall}}` from config; when it is `no`, the slack gatherer skips alert channels and nothing alert-shaped (monitors, error-tracker issues, alert tickets) goes on the page. Read `MEMORY.md` inline. Message idle peer sessions with the handoff ask only on rollover or `--sessions`; otherwise reuse the scratchpad's last answer marked "as of <time>". Never wait on a peer reply to write the page.
    Watch jobs ride on these gatherers (only with watch config): `slack-status` reports `NUDGE?` lines for the user's own asks with no reply after 3 business days, and `github-status` reports `PROPOSE` lines for the user's open PRs with no running wait. Pass both the declined keys from the watch-slack state file (drop any older than 7 days) and `github-status` the running waits. Drop any line a rule, a declined entry or an earlier answer settles, then ask the rest in one multi-select question, up to 4. A yes on PROPOSE starts the matching `wait-for`; a yes on NUDGE? drafts the nudge for approval; a no goes into `declined` with today's date (the main session writes the state file).
-3. Write. Dispatch `board-writer` (sonnet, general-purpose, see Dispatching agents) once, with this run's gatherer replies, the events since the Session state block's `Events through` (see Event log), the decisions the main session made this run (answers, goal swaps the user confirmed, new drafts for the Drafts table, open questions to queue), and `poll_files`. It reads the stored `Row last edited after sync` from the scratchpad itself, reads the Slack poll files (the triage log's `not-now` lines, the held file and the digest, each since the last sync), merges and writes the row and the scratchpad by `writer.md`, and returns Your view plus a short "Session state" block (see writer.md). The main session keeps that block in the conversation as its working copy of the scratchpad and never fetches the scratchpad itself. Any goal swap it would propose comes back as a proposal, never written without the user.
-4. On a sync run by rollover: if the writer reports no `## Standup` on the row, dispatch `standup-builder` (sonnet) with the gatherer replies and insert its output with a one-shot writer in edit mode (insert at the top of the row); if one exists, leave it and say so.
+3. Write. Dispatch `board-writer` (sonnet, general-purpose, see Dispatching agents) once, with `report_files` and the gatherer summaries, the events since the Session state block's `Events through` (see Event log), the decisions the main session made this run (answers, goal swaps the user confirmed, new drafts for the Drafts table, open questions to queue), and `poll_files`. It merges the stored `Row last edited after sync`, the Slack poll files and the inputs into the row and the scratchpad by `writer.md`, and returns Your view plus a short "Session state" block (see writer.md). The main session keeps that block in the conversation as its working copy of the scratchpad and never fetches the scratchpad itself. Any goal swap it would propose comes back as a proposal, never written without the user.
+4. On a sync run by rollover, after the gatherers and BEFORE step 3: dispatch `standup-builder` (sonnet; its needs above). Its block goes into `writer_inputs` as `Standup to insert:`, with the goal and edit blocks rollover.md names and `Your view file: yes`.
 5. Print only Your view plus one pacing line that starts with goal progress (`goal 1/3`), then "Memory corrections to apply" if any. Apply memory edits and report them in one line.
 
 Between syncs (start, resume, status, a single Projects edit), the main session uses the Session state block from the last writer reply. When it needs a scratchpad section it does not have (after `/clear`, or a section the block leaves out), it dispatches a one-shot reader (sonnet, Explore, read-only) that returns that one named section, never the whole page.
@@ -144,7 +143,7 @@ When config names a `Projects` data source, each long-lived workstream has one r
 When `~/.claude/project-status/config.json` exists (the `project-status` skill), the board keeps that page linked and current. Without the file, skip this whole section.
 
 - Link: the first line of `## Your TODOs` on every daily row is `**Project status page:** <artifact_url>`. Rollover writes it on the new row; sync puts it back if it is missing. It is a link, not a TODO, and is never ticked or carried as an open item.
-- Full refresh: rollover's sync runs the `project-status` skill's Refresh (gather, build, publish) after the Your view write (its build step refreshes the feeds first with `~/bin/status-feeds run --force`; a failure warns and the build goes on), feeding its gather agent this run's gatherer replies so nothing is fetched twice.
+- Refresh: rollover's sync runs the `project-status` skill's Refresh (gather, build, publish), light or full per that skill, after the Your view write (its build step refreshes the feeds first; a failure warns and the build goes on), feeding its gather agent `report_files` and the writer's Your view file so nothing is fetched twice.
 - Keep it in sync at checkpoints, without being asked (see Event log): between checkpoints every landed fact is only appended as an event. At each checkpoint, hand the project-status skill's one-shot publisher (sonnet) one dispatch (its "Small updates"): it reads the events since `events_cursor` in `projects.json`, changes only the affected lines, builds and publishes. No gather for these. One-offs added or finished by hand still go to the publisher at the next checkpoint.
 - Inbox mirror: on every sync, before the build, write the session-owned inbox items with `python3 ~/.claude/skills/project-status/inbox.py sync --origin board --file <scratchpad>/inbox-items.json`. The list holds: each unticked `## Your TODOs` line except the status page link (`todo`, logins `effort 2m`); each Needs-you line held by a sub-agent (`approve-agent`); each `## Drafts today` row with status `pending` (`send-draft`, link to the target thread); each `## Delivered, not confirmed` line (`confirm`, `since` = its delivered date, `due` = its confirm-by date). Other Needs-you lines are not mirrored: project asks reach the page through `projects.json` `needs_me`, and Slack not-now asks through the feed. Every item carries a stable id: `ref` from the line's link when it names one thing (a PR, a Slack message or thread, a page); a bare channel or DM link goes in `link` only, with `id` built from the line's own key; with no link, `id` built from the line's own key (draft id, ticket key plus kind, agent name plus ticket), never from its wording. Items no longer listed are marked done by the command. Between syncs, when one of these lands (an approval given, a draft sent), append an event; the next checkpoint runs `inbox.py done <id>` before the rebuild. At rollover, set the next meeting with `inbox.py meeting` only when the session knows it.
 - Long jobs: when a long job reports progress (a backfill chunk lands), append a `job-progress` event (`--field job=<label> --field done=N --field total=N`); `job-done` when it finishes. The checkpoint's publisher applies them with `apply_events.py`.
@@ -174,7 +173,7 @@ The main session never fetches a board row, scratchpad or project page to edit i
 
 ## Model discipline
 
-Pass `model` on every dispatch. Planner, implementer, reviewer, pr agent, tracker and slack gatherers: opus. GitHub gatherer, standup-builder, board-writer and other mechanical work: sonnet. The main session never runs the external gathering (tracker, GitHub, Slack) itself; reading local files like `MEMORY.md` inline is fine.
+Pass `model` on every dispatch. Planner, implementer, reviewer, pr agent: opus. Gatherers: config `Gatherer models`. Standup-builder, board-writer and other mechanical work: sonnet. Model trial: after the writer pass, run `~/bin/board-report compare <path> <trial path>` (the `Report:` paths) per trial gatherer, logged in `~/.claude/board-reports/trial-log.md`; rules in `config/board.example.md`. The main session never runs the external gathering (tracker, GitHub, Slack) itself; reading local files like `MEMORY.md` inline is fine.
 
 ## Common mistakes
 
@@ -195,5 +194,4 @@ Pass `model` on every dispatch. Planner, implementer, reviewer, pr agent, tracke
 | Carrying a late ask or nudge into today's Needs you without looking | Lines due today or late that name a source go through source-check first; answered ones are dropped |
 | Leaving a sub-agent's "unsure" or "left out" items inside its report, or asking the user one question at a time as each one appears | Queue them in the scratchpad and ask in one grouped `AskUserQuestion` at the next trigger (3+ queued, blocking, the user turns to the board, or 60 minutes) |
 | Asking "did that draft go out?", "delete this draft?" or "merge the PR you said to ship?" | Each fails the gate: Slack says whether it went out, a rule covers the draft, and the ship-it already covers the merge. Check or apply, then report in one line |
-| Reading dispatch-prompts.md or page-template.md in the main session | Agents read their own section; see Dispatching agents |
 | Fetching a Notion page in the main session to add one line | Hand the line to a one-shot writer |

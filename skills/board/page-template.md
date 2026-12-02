@@ -9,7 +9,7 @@ One database, one row per day. Add missing properties with `notion-update-data-s
 | Name | title | `YYYY-MM-DD (Day)`, e.g. `2026-10-12 (Mon)` |
 | Date | date | The day. "Today" is local `date +%F` |
 | Status | select: Open / Closed | Open = the live row; Closed at rollover |
-| Focus | text | The day's goal in one line (same outcomes as the Today's goal section) |
+| Focus | text | The day's goal in one line (same outcomes as the Today's goal section). The rollover writer sets it to `Goal not set yet (rollover in progress)` until rollover's sync pass writes the confirmed goal |
 | Last sync | date with time | When the skill last wrote the page, always UTC with a `Z` suffix |
 | Last edited | last_edited_time | Compared with Last sync to detect manual edits before any rewrite |
 
