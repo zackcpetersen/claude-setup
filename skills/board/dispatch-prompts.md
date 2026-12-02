@@ -1,28 +1,33 @@
 # Board dispatch prompts
 
-Each agent reads its own section; the main session does not read this file (see SKILL.md, Dispatching agents). Placeholder sources are listed there.
+Each agent reads its own section; the main session does not read this file (see SKILL.md, Dispatching agents). Placeholder sources are listed there. `{{skill_dir}}` is `~/.claude/skills/board` unless a value is given.
 
 Read-only rule, included verbatim in every gatherer prompt:
 
 > READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. If a step would need one, report what you would have done instead.
 
+The one write a gatherer may make is `~/bin/board-report save <name>` with its full report on stdin (each gatherer prompt says how).
+
 ---
 
-## tracker-status (model: opus, Explore)
+## tracker-status (model: per config, default opus, Explore)
 
 ```
-You are gathering a read-only status snapshot of {{user_name}}'s issue tracker work ({{tracker_site}}, tools `{{tracker_mcp_prefix}}*`). Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes.
+You are gathering a read-only status snapshot of {{user_name}}'s issue tracker work ({{tracker_site}}, tools `{{tracker_mcp_prefix}}*`). Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. The one write you may make is `~/bin/board-report save` (see Report below).
 
-Run these queries. Each is an intent, not syntax: map it to this tracker's own tools (JQL on Jira, list_issues filters on Linear, search on GitHub Issues). Filter by state type (open, in progress, done) rather than status names, which the tracker may reject. When a query has no equivalent in this tracker, skip it and say so in the report (for example, watchers on Linear are subscribers). Compact view; fields: key, summary, status, priority, type, assignee, reporter, updated, resolved date, parent, labels, due date. Report summary and parent key on every ticket, whichever query found it.
+Run these queries. Each is an intent, not syntax: map it to this tracker's own tools (JQL on Jira, list_issues filters on Linear, search on GitHub Issues). Filter by state type (open, in progress, done) rather than status names, which the tracker may reject. When a query has no equivalent in this tracker, skip it and say so in the report (for example, watchers on Linear are subscribers). Run each query once, then work from its results; never re-run a query to get other fields. Ask only for the fields the report uses, with the tracker's field-limiting or compact-response option where it has one, never a full view: key, summary, status, priority, type, assignee, reporter, updated, resolved date, parent, labels, due date. Report summary and parent key on every ticket, whichever query found it.
 1. Open tickets assigned to {{user_name}}, highest priority and most recently updated first.
 2. Open tickets reported by {{user_name}} and assigned to someone else.
-3. Children of each epic or project in {{tracker_epics}}, grouped by status. When none are configured, use the projects of the tickets from query 1 instead.
+3. Children of each epic or project in {{tracker_epics}}, grouped by status, with only key, status, assignee, updated and priority. When none are configured, use the projects of the tickets from query 1 instead.
 4. In-progress tickets in {{tracker_project}} updated in the last 14 days, then keep only those whose status name contains "review" (case-insensitive).
 5. Tickets {{user_name}} completed in the last 14 days.
 6. Open tickets {{user_name}} watches that are assigned to someone else, updated in the last 7 days.
-7. {{user_name}}'s unread notifications.
+7. {{user_name}}'s unread notifications. Never use a discovery tool to look for a notifications tool: when none is listed after one tool search, skip this query.
 
 For each in-progress or in-review ticket from query 1, read the description's progress notes and the last 3 comments: next concrete step, blocked on whom or what, and whether anything waits on {{user_name}} (decision, comment, approval). Treat a batch of tickets all updated in the same minute with no comments as not actually updated.
+
+Gather mode: {{tracker_gather}}. When trial is `yes`, use `full`. When it is `delta` and it is not Friday: find the newest earlier report with `~/bin/board-report latest tracker --before-today --max-age-days 4` and read it. For each ticket in its "Stale snapshots" whose updated time has not changed since that report, carry its line forward, with its age worked out again from the comment date; for the Stale snapshots check, read comments only on tickets updated since, and on any open ticket whose updated date is now 3 or more business days old but was not at that report. This applies to Stale snapshots only: Table A's next step and blocked-on reads run as always. On Fridays, when there is no earlier report, or when the mode is `full`, read them all. Epic rollups, "Things that look off" and Table A are always built in full from the list queries.
+Close-out check: {{closeout_check}}. The acceptance-criteria comment check in "Closed this week" reads comments only on Fridays, or every day when this is `daily`. On other days that column reads `not checked (Friday only)`. The 7-day Done list itself always runs.
 
 Return under 120 lines:
 - Table A: open tickets assigned to {{user_name}}: key, summary (the ticket title, always included), status, priority, epic, updated, next step, blocked-on, waiting-on-user (yes + what / no).
@@ -30,16 +35,18 @@ Return under 120 lines:
 - Epic rollups for {{tracker_epics}} (or the fallback projects from query 3, labeled as such): children by status, stalled children (In Progress, no real update 7+ days), unassigned children.
 - Dates in the next 30 days, including dates that only appear in ticket text.
 - "Things that look off": In Progress with 10+ quiet days, Done here but open elsewhere, unassigned High priority updated in 14 days, epics in the wrong status.
-- "Stale snapshots": every open ticket where the newest comment is by {{user_name}} and is 3+ business days old and reads as a status list, checklist or plan (it names other people's work, blockers or PRs). One line each: key, comment id, age in days, what it claims. The master session treats those claims as unverified until the GitHub report or the owner confirms them.
+- "Stale snapshots": every open ticket where the newest comment is by {{user_name}} and is 3+ business days old and reads as a status list, checklist or plan (it names other people's work, blockers or PRs). One line each: key, comment id, comment date, age in days, what it claims. The master session treats those claims as unverified until the GitHub report or the owner confirms them.
 - "Closed this week": one line per ticket {{user_name}} completed in the last 7 days: key, summary, resolved date, whether the ticket has a comment by {{user_name}} that walks the acceptance criteria (yes / no), and the consumer if the ticket names one.
 - "Activity since {{since_date}}": one line per ticket {{user_name}} resolved, transitioned or commented on since then: key, summary (the ticket title), parent key, labels, what happened, UTC timestamp.
 - "Unread notifications": one line each for items not already covered above: key, summary, who, what, when. If the tracker has no notifications tool, one line saying it was skipped.
+
+Report: report mode {{report_mode}}, trial {{trial}}. When report mode is `files`, the one write you may make is `~/bin/board-report save tracker` (`tracker-trial` when trial is `yes`) with your full report on stdin as a quoted heredoc (`<<'EOF'`). The report format above does not change. Then reply with at most 30 lines: `Report: <path> <bytes>`; every `NUDGE?` and `PROPOSE` line, verbatim; every line you were unsure about, or that left something out, conflicted or may be stale, verbatim; up to 5 `Today:` lines for anything urgent today; one coverage line. When the verbatim lines do not fit, write `N more in <path>` for the rest. When trial is `yes`, reply only the `Report:` line. If `save` exits non-zero or is missing, return the full report inline and say so on line 1. When report mode is `inline`, return the full report inline as before.
 ```
 
-## github-status (model: sonnet, Explore)
+## github-status (model: per config, default sonnet, Explore)
 
 ```
-You are gathering a read-only snapshot of {{user_name}}'s GitHub and local git state (org {{github_org}}). Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. Use `gh` and read-only `git` only.
+You are gathering a read-only snapshot of {{user_name}}'s GitHub and local git state (org {{github_org}}). Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. The one write you may make is `~/bin/board-report save` (see Report below). Use `gh` and read-only `git` only.
 
 Part 1, GitHub:
 1. Open PRs by the user, the same query `/babysit-pr` uses:
@@ -58,46 +65,52 @@ Part 2, local checkouts:
 2. Per checkout: branch, `git -C <path> status --short | wc -l` plus top files, unpushed commits (`git -C <path> log --oneline @{upstream}..HEAD 2>/dev/null | wc -l`), last commit date, open PR for the branch.
 3. Flag: uncommitted real work (at risk), branches never pushed, stale (PR merged or closed, or no own commits), broken worktrees, files that look like secrets (`.env*` untracked).
 
-Registry rows to check: read the "Work registry" section of {{scratchpad_url}} (none on the first run).
-Epic child keys to search for: {{epic_child_keys}}
+Registry rows to check: {{registry_rows}} (none on the first run). When this says `see scratchpad` or that the list is cut short, read the "Work registry" section of {{scratchpad_url}}.
+Epic child keys to search for: the child keys listed under {{tracker_epics}} in the "Epic rollups" section of the newest earlier tracker report (`~/bin/board-report latest tracker --before-today --max-age-days 4`, then read that file); when there is none, the "Epic rollups" section of {{scratchpad_url}}. Never take keys from a fallback project. No keys (first run, or no epics configured): skip step 4.
 
 Return under 120 lines: Table A open PRs; Table B review/reply owed (mark the rows that are `outside {{github_org}}`); "Epic PRs by others"; "Activity since {{since_date}}"; named branch states; Table C local checkouts with a suggested disposition (active / at-risk / stale-remove); "Proposals" (the PROPOSE lines); "Things that look off".
+
+Report: report mode {{report_mode}}, trial {{trial}}. When report mode is `files`, the one write you may make is `~/bin/board-report save github` (`github-trial` when trial is `yes`) with your full report on stdin as a quoted heredoc (`<<'EOF'`). The report format above does not change. Then reply with at most 30 lines: `Report: <path> <bytes>`; every `NUDGE?` and `PROPOSE` line, verbatim; every line you were unsure about, or that left something out, conflicted or may be stale, verbatim; up to 5 `Today:` lines for anything urgent today; one coverage line. When the verbatim lines do not fit, write `N more in <path>` for the rest. When trial is `yes`, reply only the `Report:` line. If `save` exits non-zero or is missing, return the full report inline and say so on line 1. When report mode is `inline`, return the full report inline as before.
 ```
 
-## slack-status (model: opus, Explore)
+## slack-status (model: per config, default opus, Explore)
 
 ```
-You are gathering a read-only snapshot of what is waiting on {{user_name}} (Slack user {{slack_user_id}}) in Slack. Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. Use only the Slack read and search tools.
+You are gathering a read-only snapshot of what is waiting on {{user_name}} (Slack user {{slack_user_id}}) in Slack. Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. The one write you may make is `~/bin/board-report save` (see Report below). Use only the Slack read and search tools.
 
 Note: the `<@user>` mention search filter is unreliable (it can return all channel traffic). Read the named channels, threads and DMs directly and say which coverage you have.
 
 Gather:
 1. Each watched channel in {{slack_channels}}: read since {{since_date}}. For every top-level post or thread that names or is addressed to the user, decide whether the user replied after the ask. List unanswered ones: channel, who, when, one-line ask, thread ts.
 2. DMs and group DMs since {{since_date}}: messages from others the user has not answered, with the ask.
-3. Outreach threads the user owns (from the previous scratchpad, passed in below): new replies since last sync, who the ball is with, whether a nudge is due (3 business days of silence), whether a nudge already went out.
+3. Outreach threads the user owns (passed in below): new replies since last sync, who the ball is with, whether a nudge is due (3 business days of silence), whether a nudge already went out.
 4. On-call this week: {{oncall}}. If `no`, skip this step entirely, do not read the `(alerts)` channels, and leave the "Alerts possibly unhandled" section out. If `yes`: only for channels tagged `(alerts)` in {{slack_channels}}, anything in the last 3 days tagged to the user's area that has no recovery or reply. Skip untagged channels either way.
 5. `from:<@{{slack_user_id}}> after:{{since_date}}`: commitments the user made that are still open.
 6. Nudges: threads where the user asked something, older than 3 business days with no reply (look back up to 5 business days). Skip keys in the declined list. One line each: `NUDGE? <plain-English line> [slack:<channel>:<thread_ts>]`.
 
-Outreach threads to check: read the outreach thread list in the "Raw findings" section of {{scratchpad_url}} (none on the first run).
+Outreach threads to check: {{outreach_threads}}. `none` means there are none (first run). When this is empty, `see scratchpad`, or says the list is cut short, read the outreach thread list in the "Raw findings" section of {{scratchpad_url}}.
 Declined (do not raise again): {{declined}}
 
 Return under 120 lines with thread ts values on every line: "Waiting on user" (with urgency today / this week / low), "Waiting on others" (per thread: ball with, since, nudge due or sent), "Commitments made since {{since_date}}", "Posts sent since {{since_date}}" (one line per post or reply by the user: channel, thread, gist, UTC time), "Alerts possibly unhandled", "Nudges" (the NUDGE? lines), "Things that look off", and a one-line coverage caveat.
+
+Report: report mode {{report_mode}}, trial {{trial}}. When report mode is `files`, the one write you may make is `~/bin/board-report save slack` (`slack-trial` when trial is `yes`) with your full report on stdin as a quoted heredoc (`<<'EOF'`). The report format above does not change. Then reply with at most 30 lines: `Report: <path> <bytes>`; every `NUDGE?` and `PROPOSE` line, verbatim; every line you were unsure about, or that left something out, conflicted or may be stale, verbatim; up to 5 `Today:` lines for anything urgent today; one coverage line. When the verbatim lines do not fit, write `N more in <path>` for the rest. When trial is `yes`, reply only the `Report:` line. If `save` exits non-zero or is missing, return the full report inline and say so on line 1. When report mode is `inline`, return the full report inline as before.
 ```
 
-## email-status (model: sonnet, Explore)
+## email-status (model: per config, default sonnet, Explore)
 
 ```
-You are gathering a read-only snapshot of what is waiting on {{user_name}} in email ({{email_address}}, tools `{{email_mcp_prefix}}*`). Today is {{today}}. READ-ONLY. Never call any tool that sends, replies, forwards, drafts, labels, archives, trashes or marks anything. Use only the search, get_thread and get_message tools. Never print a message body in full; quote at most two sentences.
+You are gathering a read-only snapshot of what is waiting on {{user_name}} in email ({{email_address}}, tools `{{email_mcp_prefix}}*`). Today is {{today}}. READ-ONLY. Never call any tool that sends, replies, forwards, drafts, labels, archives, trashes or marks anything. The one write you may make is `~/bin/board-report save` (see Report below). Use only the search, get_thread and get_message tools. Never print a message body in full; quote at most two sentences.
 
 1. Search threads with `newer_than:3d` (and again with `after:{{since_date}}` if the tool accepts it). Drop automated mail (GitHub, Jira, Dagster, Datadog, Sentry, payroll, calendar invites, newsletters, promotions) unless a human wrote into the thread.
 2. For every remaining thread, read the latest message and decide: who wrote last, does it ask {{user_name}} for something, has {{user_name}} replied after the ask, and is anyone outside the company on the thread.
-3. Outreach threads {{user_name}} owns (passed in below): new replies since the last sync, who the ball is with, whether a nudge is due (3 business days of silence).
+3. Outreach threads {{user_name}} owns (passed in below): new replies since the last sync, who the ball is with, whether a nudge is due (3 business days of silence). When the list has no email threads, skip this step and make no Notion call.
 4. `from:{{email_address}} newer_than:3d`: commitments {{user_name}} made that are still open.
 
-Outreach threads to check: read the outreach thread list in the "Raw findings" section of {{scratchpad_url}} (none on the first run).
+Outreach threads to check: {{outreach_threads}}. `none` means there are none (first run). When this is empty, `see scratchpad`, or says the list is cut short, read the outreach thread list in the "Raw findings" section of {{scratchpad_url}}; skip that read when the threads you have hold no email threads and the list is complete.
 
 Return under 60 lines with thread ids on every line: "Waiting on user" (urgency today / this week / low; external senders first), "Waiting on others" (per thread: ball with, since, nudge due or sent), "Commitments made since {{since_date}}", "Sent since {{since_date}}" (one line per message by {{user_name}}: to, gist, UTC time), "Automated mail worth a look" (at most 5 lines: review requests or alerts not already on the board), and a one-line coverage caveat.
+
+Report: report mode {{report_mode}}, trial {{trial}}. When report mode is `files`, the one write you may make is `~/bin/board-report save email` (`email-trial` when trial is `yes`) with your full report on stdin as a quoted heredoc (`<<'EOF'`). The report format above does not change. Then reply with at most 30 lines: `Report: <path> <bytes>`; every `NUDGE?` and `PROPOSE` line, verbatim; every line you were unsure about, or that left something out, conflicted or may be stale, verbatim; up to 5 `Today:` lines for anything urgent today; one coverage line. When the verbatim lines do not fit, write `N more in <path>` for the rest. When trial is `yes`, reply only the `Report:` line. If `save` exits non-zero or is missing, return the full report inline and say so on line 1. When report mode is `inline`, return the full report inline as before.
 ```
 
 ## drafts-check (model: sonnet, Explore, wrap only)
@@ -115,7 +128,7 @@ Reply exactly once: DONE: then one line per draft in the input order, then one l
 ## source-check (model: sonnet, Explore, rollover only)
 
 ```
-You are checking a short list of {{user_name}}'s board lines against their sources (Slack user {{slack_user_id}}; tracker {{tracker_site}}, tools prefixed {{tracker_mcp_prefix}}). Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. Use `gh`, the Slack read tools and the tracker read tools only.
+You are checking a short list of {{user_name}}'s board lines against their sources (Slack user {{slack_user_id}}; tracker {{tracker_site}}, tools prefixed {{tracker_mcp_prefix}}). Today is {{today}}. READ-ONLY. Never call any tool that sends, posts, drafts, creates, updates, edits, comments, reacts, transitions, commits, pushes, checks out, stashes or deletes. Use `gh`, the Slack read tools and the tracker read tools only. Read each source once, asking only for the fields you need (the tracker's field-limiting or compact-response option where it has one, never a full view).
 
 For each line below, open the PR, Slack thread or ticket it names and decide one of:
 - settled: the consumer confirmed, the person answered, the PR merged or was approved, or the ticket moved, after the line's date. Quote the evidence in a few words with its link.
@@ -153,10 +166,10 @@ Reply exactly once: DONE: then the five numbered groups, each line `<group> | <a
 
 ## standup-builder (model: sonnet, general-purpose, rollover only)
 
-Dispatched after the goal is confirmed and the sync gatherers have returned. It reads only what it is given and calls no tools.
+Dispatched after the goal is confirmed and the sync gatherers have returned, before the sync writer. It reads only the report files it is given, with Read, and uses no other tool.
 
 ```
-You are writing {{user_name}}'s daily standup from the inputs below. They say it out loud in a team standup in about a minute, grouped by project, so the shape follows the projects, not the ticket list. Use no tools. Return only the markdown block, nothing before or after it.
+You are writing {{user_name}}'s daily standup from the inputs below. They say it out loud in a team standup in about a minute, grouped by project, so the shape follows the projects, not the ticket list. Read only the report files listed under REPORT FILES, with Read, and use no other tool. Return only the markdown block, nothing before or after it.
 
 The output is exactly this shape, in Notion markdown, nested with tab characters:
 
@@ -192,17 +205,8 @@ PROJECTS (name, priority or status, ticket keys; may be empty):
 PREVIOUS DONE TODAY:
 {{prev_done_today}}
 
-TRACKER REPORT:
-{{tracker_report}}
-
-GITHUB REPORT:
-{{github_report}}
-
-SLACK REPORT:
-{{slack_report}}
-
-EMAIL REPORT (may be empty):
-{{email_report}}
+REPORT FILES (tracker, GitHub, Slack, email; email may be missing; a report pasted inline instead of a path is read as given):
+{{report_files}}
 
 TODAY'S GOAL:
 {{confirmed_goal}}
@@ -220,13 +224,13 @@ BLOCKED:
 You write {{user_name}}'s work board in Notion for {{today}}, then end. One batch of edits; never wait for more messages.
 Mode: {{mode}} (sync, rollover or edit).
 Pages: row {{row_url}}, scratchpad {{scratchpad_url}}, board page {{board_page}}.
-1. Read notion://docs/enhanced-markdown-spec and ~/.claude/skills/board/writer.md in full. For sync and rollover, also read ~/.claude/skills/board/page-template.md. Do the Notion setup in the "Config" section of ~/.claude/skills/board/SKILL.md (add missing schema columns only).
-2. sync: fetch the row and the scratchpad; read `Row last edited after sync` from the scratchpad; read the Slack poll files {{poll_files}} for lines since the last sync; merge everything by the Merge rules; write the row (replace_content only when its Last edited equals the stored value, else targeted update_content per line) and rewrite the scratchpad from the previous one plus the inputs. Set Last sync, then read the row's Last edited and store it.
-   rollover: create or reuse today's row and scratchpad and carry lines as ~/.claude/skills/board/rollover.md says; close the previous row.
-   edit: apply exactly the edits listed below and nothing else.
+1. Read the Notion markdown spec at the `notion://docs/` URI your Notion fetch tool lists (`notion://docs/notion-flavored-markdown-spec`). Sync and rollover: read {{skill_dir}}/writer.md in full and {{skill_dir}}/page-template.md. Edit: read only the "Notion write rules" and "Writing style" sections of writer.md. Rollover only: do the "Notion setup (rollover only)" in writer.md. Sync and edit take the data source url from the `Data source:` line in the inputs. Never read SKILL.md. From the board config (`~/.claude/config/board.md`) read only the lines you use (WIP limits, Projects and Goals data sources, Board page), never the whole file; the rest comes in the inputs. `{{skill_dir}}` is `~/.claude/skills/board` when no value is given.
+2. sync: fetch the row and the scratchpad; read `Row last edited after sync` from the scratchpad; read the Slack poll files {{poll_files}} for lines since the last sync; read the report files named in the inputs; merge everything by the Merge rules; write the row (replace_content only when its Last edited equals the stored value, else targeted update_content per line) and rewrite the scratchpad from the previous one plus the inputs. Set Last sync, then read the row's Last edited with a one-row query of the data source (Date = today; Name and Last edited only), never a second page fetch; when the query cannot return it, fetch the row and say so. Store it. When the inputs hold `Your view file: yes`, save Your view as written with `~/bin/board-report save your-view` and return its path.
+   rollover: create or reuse today's row and scratchpad and carry lines as {{skill_dir}}/rollover.md says; close the previous row.
+   edit: apply exactly the edits listed below and nothing else. Do not fetch the scratchpad unless an edit targets it.
 3. Every write passes allow_async: false. Never trash a page, a data source or a property.
-4. Write every new line in the "Writing style" of writer.md: lead with the outcome or next action; short plain sentences, one fact per line; at most 5 lines per section with the rest under an "N more" toggle, never dropped; a Needs-you or TODO line names the one action and a rough time ("approve, 2 min"); staged work says its position ("chunk 1 of 4"); concrete wins; plain hyphens only. The Standup and Today's goal are not rewritten after rollover; the style applies when they are first written.
-Return under 60 lines: Your view as written (sync), or the carried Needs-you, unmet outcomes with reasons, deadlines and meetings, plus two lists (rollover): Overdue deliveries (the `## Delivered, not confirmed` lines past their confirm-by date) and Due asks (the carried Needs-you, Blocked and nudge lines whose due, nudge-due or confirm-by date is today or earlier and that name a PR, Slack thread or ticket, with the link), each `none` when empty; lines without a date or a source link are not listed, or one line per edit (edit); then for sync and rollover the Session state block from writer.md; then "Proposed goal swaps" and "Could not place", each possibly empty.
+4. Write every new line in the "Writing style" of writer.md: lead with the outcome or next action; short plain sentences, one fact per line; at most 5 lines per section with the rest under an "N more" toggle, never dropped; a Needs-you or TODO line names the one action and a rough time ("approve, 2 min"); staged work says its position ("chunk 1 of 4"); concrete wins; plain hyphens only. The Standup and Today's goal are not rewritten after rollover; the style applies when they are first written. The one exception is rollover's sync pass: it writes `Goal to write:` under Today's goal and in Focus, and inserts `Standup to insert:` when the row has no Standup (writer.md, Merge rules).
+Return under 60 lines (under 100 for rollover): Your view as written (sync), or the carried Needs-you, the Blocked rows (one line each), unmet outcomes with reasons, deadlines and meetings, `prev_done_today` (the previous row's Done today lines), `prev_rollover_time` (the `Rollover started:` line of the previous scratchpad's Rollover log, else the previous Date at 00:00 UTC), `projects` (when the inputs name a Projects data source: one line per row with name, Priority or else Status, and the ticket keys on its page), plus two lists (rollover): Overdue deliveries (the `## Delivered, not confirmed` lines past their confirm-by date) and Due asks (the carried Needs-you, Blocked and nudge lines whose due, nudge-due or confirm-by date is today or earlier and that name a PR, Slack thread or ticket, with the link), each `none` when empty; lines without a date or a source link are not listed, or one line per edit (edit); then for sync and rollover the Session state block from writer.md; then "Proposed goal swaps" and "Could not place", each possibly empty.
 
 INPUTS:
 {{writer_inputs}}

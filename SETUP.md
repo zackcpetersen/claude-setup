@@ -106,6 +106,18 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
+- 2026-12-XX (merge day): New `~/bin/board-report`, and the board's
+  token savers. Gatherers now save their full reports to
+  `~/.claude/board-reports/` and send the main session a short summary;
+  rollover writes the goal, edits and standup in one writer pass; the
+  status page does a light refresh on ordinary days; gatherer models
+  come from config and change only after a shadow trial passes. Every
+  change has a config switch back (see the "Token savers" block in
+  `config/board.example.md`). Per machine: run ./update.sh (it links the
+  new script), add `"Bash(~/bin/board-report *)"` to `permissions.allow`
+  the same way as the `board-event` entry, and copy the Token savers
+  block into `~/.claude/config/board.md` if you want non-default values.
+
 - 2026-11-23: Fable is now the advisor model by default. Per machine:
   add `"advisorModel": "fable"` to `~/.claude/settings.json`, or run
   `/advisor fable` once (see "Advisor model" in section 4). update.sh
