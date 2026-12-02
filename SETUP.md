@@ -106,7 +106,7 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
-- 2026-12-XX (merge day): New `~/bin/board-report`, and the board's
+- 2026-12-02: New `~/bin/board-report`, and the board's
   token savers. Gatherers now save their full reports to
   `~/.claude/board-reports/` and send the main session a short summary;
   rollover writes the goal, edits and standup in one writer pass; the
