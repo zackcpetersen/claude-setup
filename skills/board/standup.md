@@ -14,11 +14,11 @@ Rollover builds the standup (sync step 4). Before the meeting it is refreshed on
 
 1. Dispatch `standup-refresh` (sonnet, general-purpose; see Dispatching agents in SKILL.md) with user_name, row_url (today's row), github_org (board config) and projects (the rollover writer's return, else `none`). The agent reads today's event log itself; never read or paste it here.
 2. Report its one line ("standup refreshed: <what changed>") and nothing else.
-3. On a BLOCKED or empty reply, run `~/bin/board-event add note board "Standup refresh blocked <YYYY-MM-DD>: <reason>"` (today's date, so it is never dropped as a repeat of an earlier day's note), report it once and do not retry: the event marks the window. The rollover standup stays on the row; `/board standup` can still be run by hand.
+3. On a BLOCKED or empty reply, run `~/bin/board-event add note board "Standup refresh blocked <YYYY-MM-DD>: <reason>"` (today's date, so it is never dropped as a repeat of an earlier day's note), report it once and do not retry: the event marks the window. The row keeps the rollover standup, or the refresh's last write when the block came after its check failed twice; `/board standup` can still be run by hand.
 
 ## Cost
 
-One sonnet dispatch, about 90k tokens: about 54k is the fixed start-up cost of a general-purpose agent, the rest is the two prompt sections (about 12 KB), one row fetch (about 28 KB) and today's events in plain text (about 9 KB). Nothing at rollover.
+One sonnet dispatch, about 100k tokens: about 54k is the fixed start-up cost of a general-purpose agent, the rest is the two prompt sections (about 12 KB), two row fetches, the second to check the write (about 28 KB each) and today's events in plain text (about 9 KB). Nothing at rollover.
 
 ## Common mistakes
 

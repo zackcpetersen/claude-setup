@@ -36,6 +36,7 @@ One line per delivery (a send, a release, a data drop, a report change) the pers
 - <Topic>: <what was completed since the last standup, short sentences>
 **Today**
 - <Topic>: <a confirmed goal outcome, said plainly>
+- <Topic>: Done: <a finished outcome or other work that landed today, one plain sentence>
 - Waiting on review   (only when one of the user's pull requests waits on review)
 	- <Topic>: <what the change does for a person> (<KEY>, [PR <number>](<url>))
 - Waiting on others   (only when not empty)
@@ -174,4 +175,4 @@ Keyed by ticket. Rows persist across syncs and rollovers until stage is done. Su
 
 ## Standup section rules
 
-The first block of the row after Your TODOs and Delivered, not confirmed, above Today's goal. Built at rollover by the `standup-builder` prompt in `dispatch-prompts.md`, which holds the format rules (two bold labels, one topic per bullet, at most 5 per label, review waits grouped with their PR links, Today only from the confirmed goal). Refreshed once before the meeting by `standup-refresh` (standup.md). Sync never rewrites it; a full rewrite of Your view copies an existing Standup back verbatim and never writes the placeholder above. `/board done` appends to Done today only.
+The first block of the row after Your TODOs and Delivered, not confirmed, above Today's goal. Built at rollover by the `standup-builder` prompt in `dispatch-prompts.md`, which holds the format rules (two bold labels, one topic per bullet, at most 8 per label, review waits grouped with their PR links, Today lists every confirmed goal outcome with finished ones as "Done:", and nothing that landed is dropped). Refreshed once before the meeting by `standup-refresh` (standup.md). Sync never rewrites it; a full rewrite of Your view copies an existing Standup back verbatim and never writes the placeholder above. `/board done` appends to Done today only.
