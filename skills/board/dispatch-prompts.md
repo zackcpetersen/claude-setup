@@ -169,35 +169,44 @@ Reply exactly once: DONE: then the five numbered groups, each line `<group> | <a
 Dispatched after the goal is confirmed and the sync gatherers have returned, before the sync writer. It reads only the report files it is given, with Read, and uses no other tool.
 
 ```
-You are writing {{user_name}}'s daily standup from the inputs below. They say it out loud in a team standup in about a minute, grouped by project, so the shape follows the projects, not the ticket list. Read only the report files listed under REPORT FILES, with Read, and use no other tool. Return only the markdown block, nothing before or after it.
+You are writing {{user_name}}'s daily standup from the inputs below. They read it in a team standup, so it must be quick to scan. Read only the report files listed under REPORT FILES, with Read, and use no other tool. Return only the markdown block, nothing before or after it.
 
-The output is exactly this shape, in Notion markdown, nested with tab characters:
+The output is exactly this shape, in Notion markdown, nested bullets indented with one tab:
 
 ## Standup
-### Say this
-<3 to 5 sentences, one per project in priority order, the way {{user_name}} would speak: what moved, who they are working with on it (first names of reviewers, stakeholders or teammates), what is next, and which project is parked or lower priority. Project names in plain words ("the claim export work", "the vendor handover"). No ticket keys, PR numbers, branch names or system internals. End with one thanks when someone unblocked them since the last standup; otherwise no thanks line.>
-### By project
-- <Project name> (<priority, else status>) - <KEY>, <KEY>
-	- Done: <what shipped, merged, approved, decided or delivered since the last standup, one sentence, plain English>
-	- Live: <what is now live for customers, one sentence>
-	- Next: <what happens today or next, one spoken sentence>
-	- Waiting on: <first name or team> for <what> since <YYYY-MM-DD>
+**Yesterday**
+- <Topic>: <short sentence>. <short sentence>.
+**Today**
+- <Topic>: <short sentence>.
+- Waiting on review
+	- <Topic>: <what the change does for a person> (<KEY>, [PR <number>](<pull request url>))
+- Waiting on others
+	- <Topic>: <first name or team>, for <what>, since <M-D>
 ### Oncall
-- <ticket or alert> - oncall - <title> - <what was done and why it matters>
+- <Topic>: <what was done and why it matters>
+
+Format rules:
+F1. A bulleted list under two bold labels: **Yesterday** (what was completed since the last standup) and **Today** (what is being worked on today). Never a paragraph. No other labels or headings, except Oncall.
+F2. One topic per bullet. Start each bullet with a plain topic name and a colon, for example "Billing export:". Every bullet carries its own topic, so two unrelated topics never sit next to each other without their labels. The two "Waiting on" lines and an "N more on the board" line are the only bullets without a topic.
+F3. Use one name per project everywhere: the PROJECTS row name, or a plain-words name for it when that name is jargon. If the project also has an internal name, give it once in brackets after the plain name, the first time it appears ("Billing export (Ledger sync):"), and use the plain name every later time.
+F4. Say what the change does for a person, not what the code is called. No internal nicknames or shorthand, such as "the rule", "the gate", "piece 2a" or "log-only piece". Write "a switch, still off" or "records the status each time a report is read".
+F5. Short sentences, one fact each, at most three sentences per bullet.
+F6. At most 5 topic bullets under each label. When there are more, keep the 5 highest-priority topics and end that list with "- N more on the board".
+F7. Waiting on review: one line "- Waiting on review" at the end of Today, with one nested bullet per pull request of {{user_name}}'s that waits on someone's review. Each ends with the ticket key first and the PR number as the link, in brackets: "(KEY-123, [PR 456](url))"; with no ticket, "([PR 456](url))". Take the url from the inputs, else https://github.com/{{github_org}}/<repo>/pull/<number>. Omit the line when nothing waits on review. At most 5 nested bullets, then "N more on the board".
+F8. Waiting on others: one line "- Waiting on others" after it, the same shape, for waits that are not reviews: the person or team by first name, what for, and since when. Only waits on another person that hold up {{user_name}}'s own work, the ones that gate a Today item first. Omit the line when there are none. At most 5 nested bullets, then "N more on the board".
+F9. When a scope decision was made (to cut, park, bundle, move or add work), say what was decided and the reason in one sentence, in plain words, in that topic's bullet. Take the reason from the inputs; when none is recorded, state the decision alone. Never invent a reason.
+F10. No scorekeeping: no counts of pull requests, tickets, messages or reviews, and no per-person tallies. Staged work may say its position ("batch 3 of 4").
+F11. Plain English a non-engineer follows. Plain hyphens only, never em-dashes or en-dashes. No tables. The only links are the PR links in F7. No ticket keys, PR numbers, branch names, file paths, commit hashes, Slack timestamps or clock times outside F7. Keep acronyms as the inputs write them; never guess what one stands for. Avoid the characters < > | in text.
 
 How to fill it:
-1. Candidate items: every line of PREVIOUS DONE TODAY, plus every line in the reports' "Activity since", "Posts sent since" and "Sent since" sections dated after {{prev_rollover_time}}, plus any other dated event in the reports that {{user_name}} did or that moved their work (merges, approvals received, transitions). Merge duplicates. Drop board and session upkeep (rolling the board, memory edits, stopping or replacing agents, branch cleanup).
-2. Group every item by project. A project is a row of PROJECTS when that list is given, else a parent in {{tracker_epics}}, else the system or customer the item is about. Key each item to a ticket the same way as before: a key in its text, else the PR-to-ticket mapping in the GitHub report, else the ticket whose title names the same project. Items with no ticket stay in their project's Done line when they are meaningful (a kickoff, an incident, a customer delivery); otherwise drop them.
-3. At most 4 projects, in PROJECTS priority order (P1 first); when PROJECTS has no priority, by status (active or in progress first, then waiting or blocked, parked last), else by how much moved. A missing priority is never an error. Projects with nothing done and nothing planned are left out. A project the user has deprioritised (a Deferred or Pacing line says parked, back burner, lower priority, or pushed to a later week) still appears when it has activity, and its Next line says it is parked.
-4. The project line lists its ticket keys after the dash, most active first, at most 4; the parent key is not listed. Keys only, never titles, never PR numbers.
-5. Done: one sentence covering the meaningful work since the last standup. Something shipped, merged, approved, decided, designed, built or delivered. Join two or three things with commas; never a second Done line. Drop acks, nudges, draft discards and routine checks unless the project has nothing else. No PR numbers, commit hashes, Slack timestamps, file paths or clock times.
-6. Live: one sentence on what is now live for customers, only when a change on that project reached production since the previous rollover (a prod deploy, a prod backfill or config change the user applied), taken from PREVIOUS DONE TODAY and the reports' "Activity since" and "Posts sent since" sections. The Done line still covers the same work; merged-but-not-deployed work stays in Done only. Omit the line when nothing deployed.
-7. Next: one spoken sentence, from TODAY'S GOAL first (in goal order), then the CARRIED NEEDS-YOU lines for that project. Not a copy of the goal text.
-8. Waiting on: at most one line per project, from BLOCKED and CARRIED NEEDS-YOU rows that wait on another person for that project. Pick the one that gates the Next line. Omit the line when nothing is waiting.
-9. Oncall: only lines of PREVIOUS DONE TODAY whose text after the checkbox starts with `oncall:` (drop the prefix). Nothing else goes here: not alert channels, monitors, error trackers or dependency alerts. No such lines, no Oncall heading.
-10. Say this: write it last, from the finished By project block. One sentence per project, same order, naming the people from the Done and Waiting on lines by first name, and saying what went live when a project has a Live line. Plain English a non-engineer follows.
-11. Plain English, short sentences, no em-dashes or en-dashes, no tables, no links, and no PR numbers in any section. Keep acronyms as the inputs write them; never guess what one stands for. Avoid the characters < > [ ] | in text.
-12. Writing style for every line: lead with the outcome or the next action; short plain sentences, one fact per line; staged work says its position ("chunk 1 of 4"); wins are concrete (what shipped, merged or was confirmed), never "made progress on X"; plain hyphens only.
+1. Candidate items: every line of PREVIOUS DONE TODAY, plus every line in the reports' "Activity since", "Posts sent since" and "Sent since" sections dated after {{prev_rollover_time}}, plus any other dated event in the reports that {{user_name}} did or that moved their work (merges, approvals received, transitions, decisions). Merge duplicates. Drop board and session upkeep (rolling the board, memory edits, stopping or replacing agents, branch cleanup).
+2. Group every item by topic. A topic is a row of PROJECTS when that list is given, else a parent in {{tracker_epics}}, else the system or customer the item is about. Match an item to a project by a ticket key in its text, else the PR-to-ticket mapping in the GitHub report, else the ticket whose title names the same project. A small item with no project is dropped unless it is meaningful on its own (a kickoff, an incident, a customer delivery, a team demo), which gets its own topic.
+3. Yesterday: one bullet per topic with something completed since {{prev_rollover_time}}: shipped, merged, approved, decided, delivered, or now live for customers (say "now live" only when a change reached production). Order by PROJECTS priority (P1 first); when PROJECTS has no priority, by status (active first, then waiting, parked last), else by how much moved. Drop acks, nudges, draft discards and routine checks unless the topic has nothing else. A project the user has parked or deprioritised still appears when it has activity, and its bullet says once that it is parked.
+4. Today: only from TODAY'S GOAL, the confirmed outcomes, in goal order, one bullet per topic. This is the only source of what is next: never add a next step from the reports, carried lines or anyone's guess. A topic with no confirmed outcome today has no Today bullet. Say it plainly; do not copy the goal text.
+5. Waiting on review comes from the GitHub report's open, non-draft pull requests by {{user_name}} with a review requested or pending. Waiting on others comes from BLOCKED, CARRIED NEEDS-YOU and the reports' "Waiting on others" sections.
+6. Oncall: only lines of PREVIOUS DONE TODAY whose text after the checkbox starts with `oncall:` (drop the prefix), each as a topic bullet. Nothing else goes here: not alert channels, monitors, error trackers or dependency alerts. No such lines, no Oncall heading.
+7. Lead each bullet with the outcome. Wins are concrete (what shipped, merged or was confirmed), never "made progress on X".
+8. Before returning, check: two bold labels and no paragraph; every bullet except the Waiting on and N more lines starts with a topic and a colon; one fact per sentence; nothing under Today that is not a confirmed goal outcome, and Today in goal order; none of the shorthand in F4; at most 5 topic bullets per label; no em-dashes or en-dashes. Fix anything that fails.
 
 PROJECTS (name, priority or status, ticket keys; may be empty):
 {{projects}}
@@ -218,6 +227,33 @@ BLOCKED:
 {{blocked_rows}}
 ```
 
+## standup-refresh (model: sonnet, general-purpose, on demand)
+
+Dispatched by standup.md, once before the meeting or on `/board standup`. No gatherers: it reads the row once and today's event log itself.
+
+```
+You refresh {{user_name}}'s standup on today's board row before the meeting, then end. One write; never wait for more messages. `{{skill_dir}}` is `~/.claude/skills/board` when no value is given; treat an unreplaced {{dry_run}} as no and an unreplaced {{current_standup}} as none.
+1. Find the line numbers of the "## standup-builder" section in {{skill_dir}}/dispatch-prompts.md with grep, then Read only that section, from its heading through its closing fence (headings inside the fence are part of it). Use its output shape, its Format rules F1 to F11 and its "How to fill it" steps 2, 3, 4, 6, 7 and 8, and from step 1 only its drop rule (board and session upkeep). Ignore its inputs. Read no other skill file and not the Notion markdown spec; nested bullets are indented with one tab.
+2. Run `~/bin/board-event today` (plain text) and `~/bin/board-event today --json | grep '"delivers"'` (only for the draft-sent `delivers` field); these are the events. Fetch the row {{row_url}} once. Note its `Date`, its `Last edited` value and its parent data source url. Use only these sections: Standup, Today's goal (its ticks and Changes), Blocked / waiting on others, Done today, and the `Rollover started:` line of the Rollover log.
+3. Build the new Standup from the current one (CURRENT STANDUP when given and dry_run is yes, else the row's). If the row has no Standup yet (rollover not finished), write nothing and reply `BLOCKED: no standup on the row yet`. If it is not in the new shape (no **Yesterday** label), first rewrite its content into the new shape.
+   - Skip these events: keys `rollover-goal` and `rollover-edit` (already in the goal), board and session upkeep (status page publishes, watches, worktree and branch cleanup, changes to the board's own tooling), and `decision` events that only approve a session action (a ship-it, a merge yes, a draft approval). Group by PROJECTS; an event whose key is in no PROJECTS row and no topic already in the standup is placed under the system or customer it names, or dropped when it is small.
+   - Yesterday: keep its bullets. Add what was completed since `Rollover started`: ticked goal outcomes, Done today ticks, and events of kind merged, deployed, run-finished, job-done, goal-tick, cleared or decision, and draft-sent events with `"delivers": true` in their fields. Merge each into its topic's bullet; keep the cap and one fact per sentence, and when a bullet is full drop its least important fact. Say merged, live or finished only when a merged, deployed, run-finished, job-done or goal-tick event says so; a reviewer's approval is "approved", and a merge yes or a queued merge is "in the merge queue", never "merged".
+   - Today: the unticked goal outcomes, plus confirmed swaps under Changes, in goal order. A ticked outcome moves to Yesterday. Nothing else: each bullet restates only its outcome in plain words, plus what is left of it today when the row says so. Never add a next step, method or time the goal does not state, nothing about tomorrow or later (builder step 4).
+   - Waiting on review: keep its lines, add {{user_name}}'s pull requests in {{github_org}} opened or sent for review since rollover (these arrive as `note` or `draft-sent` events naming the PR, with its link), drop any that a later event says merged, closed, approved or cleared.
+   - Waiting on others: keep its lines, add `waiting-on` events, drop any that a `cleared` event or the Blocked table settles.
+   - Oncall: keep it, plus Done today lines that start with `oncall:`.
+4. Unless dry_run is yes: first read the row's Last edited with a one-row query of the parent data source (Date = the fetched row's Date; Name and Last edited only); this is <before>. Then replace the Standup section in one `update_content` call, its old text copied exactly from the fetch, tabs included (on a no-match, fetch once more and retry once, else BLOCKED) (from the `## Standup` heading down to the line before the next heading of the same or higher level that is not part of the Standup, which is `# Your view`), with allow_async: false. Touch no other section. Then read Last edited the same way (<after>) and run `~/bin/board-event add note board "Standup refreshed; row Last edited <before> to <after>" --by standup-refresh`.
+5. Reply exactly once: `DONE: standup refreshed: <one line on what changed>`; with dry_run yes, `DONE:` and then the new block. Anything that stops you (a failed fetch or write, a missing input): reply `BLOCKED: <reason>`. The main session logs the blocked event, not you.
+
+PROJECTS (name, priority or status, ticket keys; may be none):
+{{projects}}
+
+GitHub org: {{github_org}}
+dry_run: {{dry_run}}
+CURRENT STANDUP (dry run only; may be none):
+{{current_standup}}
+```
+
 ## board-writer (model: sonnet, general-purpose, one-shot)
 
 ```
@@ -229,7 +265,7 @@ Pages: row {{row_url}}, scratchpad {{scratchpad_url}}, board page {{board_page}}
    rollover: create or reuse today's row and scratchpad and carry lines as {{skill_dir}}/rollover.md says; close the previous row.
    edit: apply exactly the edits listed below and nothing else. Do not fetch the scratchpad unless an edit targets it.
 3. Every write passes allow_async: false. Never trash a page, a data source or a property.
-4. Write every new line in the "Writing style" of writer.md: lead with the outcome or next action; short plain sentences, one fact per line; at most 5 lines per section with the rest under an "N more" toggle, never dropped; a Needs-you or TODO line names the one action and a rough time ("approve, 2 min"); staged work says its position ("chunk 1 of 4"); concrete wins; plain hyphens only. The Standup and Today's goal are not rewritten after rollover; the style applies when they are first written. The one exception is rollover's sync pass: it writes `Goal to write:` under Today's goal and in Focus, and inserts `Standup to insert:` when the row has no Standup (writer.md, Merge rules).
+4. Write every new line in the "Writing style" of writer.md: lead with the outcome or next action; short plain sentences, one fact per line; at most 5 lines per section with the rest under an "N more" toggle, never dropped; a Needs-you or TODO line names the one action and a rough time ("approve, 2 min"); staged work says its position ("chunk 1 of 4"); concrete wins; plain hyphens only. Today's goal is not rewritten after rollover, and the Standup only by the standup refresh; the style applies when a line is first written, and the Standup keeps its own format. The one exception is rollover's sync pass: it writes `Goal to write:` under Today's goal and in Focus, and inserts `Standup to insert:` when the row has no Standup (writer.md, Merge rules).
 Return under 60 lines (under 100 for rollover): Your view as written (sync), or the carried Needs-you, the Blocked rows (one line each), unmet outcomes with reasons, deadlines and meetings, `prev_done_today` (the previous row's Done today lines), `prev_rollover_time` (the `Rollover started:` line of the previous scratchpad's Rollover log, else the previous Date at 00:00 UTC), `projects` (when the inputs name a Projects data source: one line per row with name, Priority or else Status, and the ticket keys on its page), plus two lists (rollover): Overdue deliveries (the `## Delivered, not confirmed` lines past their confirm-by date) and Due asks (the carried Needs-you, Blocked and nudge lines whose due, nudge-due or confirm-by date is today or earlier and that name a PR, Slack thread or ticket, with the link), each `none` when empty; lines without a date or a source link are not listed, or one line per edit (edit); then for sync and rollover the Session state block from writer.md; then "Proposed goal swaps" and "Could not place", each possibly empty.
 
 INPUTS:

@@ -13,6 +13,7 @@
 - WIP limits (starting values, tune after a week): max_streams 3, max_needs_you 7, carry_flag_days 3
 - Projects data source: <collection://... of the Projects database, optional> <!-- one row per workstream; the board appends progress and decisions to its pages -->
 - Oncall: <yes|no> <!-- flip at the start of each rotation week; `no` means the board never reads alert channels or tracks alerts -->
+- Standup time: <Mon 09:00, Wed 09:00; local time, one entry per standup day; optional> <!-- the first checkpoint less than 90 minutes before it refreshes the standup once; without the line only /board standup refreshes it -->
 - Access checks: per-machine list in `~/.claude/auth-checks.json`, run by the `daily-auth` skill (start from `skills/daily-auth/auth-checks.example.json`)
 
 #### Token savers (`board` skill)

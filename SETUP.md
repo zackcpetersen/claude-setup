@@ -106,6 +106,14 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
+- 2026-12-02: The board's standup is now a short bulleted
+  list under Yesterday and Today, with review waits grouped, and it can
+  be refreshed once before the meeting with `/board standup`. Per
+  machine: optionally add a `Standup time` line to
+  `~/.claude/config/board.md` (see `config/board.example.md`) so the
+  refresh runs by itself at the first checkpoint in the 90 minutes
+  before the meeting.
+
 - 2026-12-02: New `~/bin/board-report`, and the board's
   token savers. Gatherers now save their full reports to
   `~/.claude/board-reports/` and send the main session a short summary;

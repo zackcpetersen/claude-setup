@@ -19,6 +19,7 @@ One place to see all active work. State lives in a Notion database with one row 
 | `/board access` | Run the morning access check alone and list what still needs the user | SKILL.md |
 | `/board wrap` | End of day: verify today's drafts went out, clean merged worktrees and branches, stop strays and the Slack poll, list temporary permission rules, write the handoff, ask for `/clear`; pickup checks after any `/clear` | wrap.md |
 | `/board tidy` | Run the `tidy` skill's weekly mode now | SKILL.md |
+| `/board standup` | Refresh the standup from today's events, no gather | standup.md |
 | `/board done <text>` / `/board defer <text>` | Tick or move one line on Your view. `done oncall: <text>` appends `- [x] oncall: <text>` to Done today, which the next standup puts under Oncall | SKILL.md |
 
 Read only the file for the mode being run.
@@ -42,7 +43,7 @@ The main session never reads `dispatch-prompts.md` or `page-template.md`. Each a
     <key>: <value>
     ...
 
-`<skill_dir>` is `~/.claude/skills/board` (or a worktree copy, to test). Pass `model` and `subagent_type` as the section heading says (a gatherer's model comes from config). Give every key in that section's "needs" list below; the agent stops with BLOCKED naming any needed key that is missing, rather than guessing. Gatherer reports go as `report_files` (paths), never pasted; the main session never reads a report file (a one-shot reader returns one section when needed). Registry rows and outreach threads come from the Session state block, pasted; other scratchpad values (drafts today) are read by the agent from `scratchpad_url`. `standup-builder` reads only its section and the report files.
+`<skill_dir>` is `~/.claude/skills/board` (or a worktree copy, to test). Pass `model` and `subagent_type` as the section heading says (a gatherer's model comes from config). Give every key in that section's "needs" list below; the agent stops with BLOCKED naming any needed key that is missing, rather than guessing. Gatherer reports go as `report_files` (paths), never pasted; the main session never reads a report file (a one-shot reader returns one section when needed). Registry rows and outreach threads come from the Session state block, pasted; other scratchpad values (drafts today) are read by the agent from `scratchpad_url`.
 
 Needs, per section:
 - every gatherer: report_mode, trial, plus:
@@ -53,7 +54,8 @@ Needs, per section:
 - drafts-check: user_name, today, slack_user_id, email_address, scratchpad_url
 - source-check: user_name, today, slack_user_id, tracker_site, tracker_mcp_prefix, overdue_deliveries, due_asks
 - tidy-board-check: user_name, today, today_row, projects, carry_flag_days, loose_ends, loose_ends_age
-- standup-builder: user_name, tracker_epics, prev_rollover_time, projects, prev_done_today, report_files, confirmed_goal, carried_needs_you, blocked_rows
+- standup-builder: user_name, tracker_epics, github_org, prev_rollover_time, projects, prev_done_today, report_files, confirmed_goal, carried_needs_you, blocked_rows
+- standup-refresh: user_name, row_url, github_org, projects
 - board-writer: user_name, today, mode, row_url, scratchpad_url, board_page, poll_files, writer_inputs
 - Planner, Implementer, Reviewer, PR agent: ticket, worktree_path, repo, plus ticket_url (Reviewer), approval_notes (Implementer), approved_files (PR agent)
 
@@ -95,7 +97,7 @@ Every landed fact is written once to the event log, and the board and the status
 - Sub-agents append the same way, with `--by <agent name>`.
 - `add` prints a second line `URGENT <id> ...` for `failed` and `needs-you` (or `--urgent`): run a checkpoint now.
 - Read: `~/bin/board-event since <id>` or `today` (`--json` for raw lines).
-- Checkpoint rule: Between checkpoints the session only appends events (`~/bin/board-event add ...`). Views are rebuilt at checkpoints: a sync, the wrap, when the user turns to the board (a status ask, "what's next", `/board`), and right away for an event `add` printed as `URGENT`. A checkpoint does one board-writer dispatch and one status publish for everything since their cursors. No writer dispatch or publish happens for a single non-urgent event.
+- Checkpoint rule: Between checkpoints the session only appends events (`~/bin/board-event add ...`). Views are rebuilt at checkpoints: a sync, the wrap, when the user turns to the board (a status ask, "what's next", `/board`), and right away for an event `add` printed as `URGENT`. A checkpoint does one board-writer dispatch and one status publish for everything since their cursors. After it, once rollover is done, run standup.md in the 90 minutes before today's `Standup time` if that window has no `Standup refresh` event. No writer dispatch or publish happens for a single non-urgent event.
 - At a checkpoint, paste `~/bin/board-event since <Events through>` (from the Session state block; after `/clear`, from the scratchpad through the one-shot reader below; `today` only when the scratchpad has none) into `writer_inputs`, and hand the status publisher the checkpoint (it reads the log itself).
 - Fallback: if `~/bin/board-event` is missing or `add` exits 1 with `warning: event not logged`, pass the fact in `writer_inputs` and hand the publisher one line, as before.
 
@@ -125,7 +127,7 @@ Between syncs (start, resume, status, a single Projects edit), the main session 
 
 ## Delivered, not confirmed
 
-Shipping is not the finish line: a delivery is done when the person who asked has what they need. When a send or release lands, append a `draft-sent` (`--field delivers=true`) or `deployed` event; the writer keeps the row's `## Delivered, not confirmed` section by writer.md, including the Friday check. A nudge it flags goes under Needs you as a draft, never sent directly.
+When a send or release lands, append a `draft-sent` (`--field delivers=true`) or `deployed` event; the writer keeps the row's `## Delivered, not confirmed` section by writer.md, including the Friday check. A nudge it flags goes under Needs you as a draft, never sent directly.
 
 ## Projects database
 
@@ -169,7 +171,7 @@ The board's notes (scratchpad, memory, the user's own tracker comments) are snap
 
 ## Notion write rules
 
-The main session never fetches a board row, scratchpad or project page to edit it. Every write goes to a one-shot writer agent (board-writer, edit mode): give it the page, the exact lines and the heading each goes under; it returns one line per edit. One batch per agent, then it ends; a later edit is a new dispatch. Full rules: writer.md.
+The main session never fetches a board row, scratchpad or project page to edit it. Every write but the standup refresh goes to a one-shot writer agent (board-writer, edit mode): give it the page, the exact lines and the heading each goes under; it returns one line per edit. Full rules: writer.md.
 
 ## Model discipline
 
@@ -194,4 +196,3 @@ Pass `model` on every dispatch. Planner, implementer, reviewer, pr agent: opus. 
 | Carrying a late ask or nudge into today's Needs you without looking | Lines due today or late that name a source go through source-check first; answered ones are dropped |
 | Leaving a sub-agent's "unsure" or "left out" items inside its report, or asking the user one question at a time as each one appears | Queue them in the scratchpad and ask in one grouped `AskUserQuestion` at the next trigger (3+ queued, blocking, the user turns to the board, or 60 minutes) |
 | Asking "did that draft go out?", "delete this draft?" or "merge the PR you said to ship?" | Each fails the gate: Slack says whether it went out, a rule covers the draft, and the ship-it already covers the merge. Check or apply, then report in one line |
-| Fetching a Notion page in the main session to add one line | Hand the line to a one-shot writer |
