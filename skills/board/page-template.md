@@ -32,16 +32,16 @@ One line per delivery (a send, a release, a data drop, a report change) the pers
 - <what> to <whom>, delivered <YYYY-MM-DD>, confirm by <YYYY-MM-DD, delivered + 5 business days>, confirmation shows as <reply, ticket comment, run, data check>
 
 ## Standup
-### Say this
-3 to 5 sentences, one per project in priority order, as spoken: what moved, who the user is working with, what is next, what is parked. No ticket keys or technical detail.
-### By project
-- <Project name> (<priority, else status>) - <KEY>, <KEY>
-	- Done: <what shipped, merged, approved or delivered since the last standup, one sentence>
-	- Live: <what is now live for customers, one sentence>   (only when something reached production)
-	- Next: <what happens today or next, one spoken sentence>
-	- Waiting on: <who> for <what> since <YYYY-MM-DD>   (omit when nothing is waiting)
+**Yesterday**
+- <Topic>: <what was completed since the last standup, short sentences>
+**Today**
+- <Topic>: <a confirmed goal outcome, said plainly>
+- Waiting on review   (only when one of the user's pull requests waits on review)
+	- <Topic>: <what the change does for a person> (<KEY>, [PR <number>](<url>))
+- Waiting on others   (only when not empty)
+	- <Topic>: <who>, for <what>, since <M-D>
 ### Oncall   (only when the previous row has `oncall:` Done-today lines)
-- <ticket or alert> - oncall - <title> - <what was done and why it matters>
+- <Topic>: <what was done and why it matters>
 
 # Your view
 
@@ -174,4 +174,4 @@ Keyed by ticket. Rows persist across syncs and rollovers until stage is done. Su
 
 ## Standup section rules
 
-The first block of the row after Your TODOs and Delivered, not confirmed, above Today's goal. Built once, at rollover, by the `standup-builder` prompt in `dispatch-prompts.md`, which holds the selection, grouping, oncall and waiting-on rules. Grouped by project (at most 4, priority order, from the Projects data source when configured, else the tracker epics), one Done and one Next line per project plus a Live line when something reached production, ticket keys on the project line only; small follow-ups are dropped unless the project has nothing else. It mirrors how the user gives the standup aloud: by project, naming who they work with, saying what is parked. Sync never rewrites it; a full rewrite of Your view copies an existing Standup back verbatim and never writes the placeholder above. `/board done` appends to Done today only.
+The first block of the row after Your TODOs and Delivered, not confirmed, above Today's goal. Built at rollover by the `standup-builder` prompt in `dispatch-prompts.md`, which holds the format rules (two bold labels, one topic per bullet, at most 5 per label, review waits grouped with their PR links, Today only from the confirmed goal). Refreshed once before the meeting by `standup-refresh` (standup.md). Sync never rewrites it; a full rewrite of Your view copies an existing Standup back verbatim and never writes the placeholder above. `/board done` appends to Done today only.
