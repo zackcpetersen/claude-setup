@@ -17,6 +17,10 @@ const ST = D.stats || null, GROUPS = (ST && ST.groups) || {}, HAS_STATS = !!ST &
 const PIPE = D.pipeline || null, GHF = (D.feeds || {}).github || {};
 const SVG = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
+// Motion level from config `motion`: "calm", "lively" (default), "bold" or "off". See the Motion block in page.css.
+const MOTION = {calm: 1, lively: 2, bold: 3, off: 0}[String(C.motion || 'lively').toLowerCase()] ?? 2;
+for (let i = 1; i <= MOTION; i++) document.documentElement.classList.add('m' + i);
+const still = () => !MOTION || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const byId = id => P.find(p => p.id === id);
 
 // ---------- dom helpers ----------
@@ -71,16 +75,17 @@ function bar(p, cls){
 }
 function segs(done, total, live){
   const out = h('span', {class: 'segs', role: 'img', 'aria-label': done + ' of ' + total + ' done'});
-  for (let i = 0; i < total; i++) out.append(h('span', {class: 'seg' + (i < done ? ' on' : live && i === done ? ' live' : '')}));
+  for (let i = 0; i < total; i++) out.append(h('span', {class: 'seg' + (i < done ? ' on' : live && i === done ? ' live' : ''), style: '--s:' + Math.min(i, 20)}));
   return out;
 }
-function steps(done, total){ return total <= 30 ? segs(done, total) : bar(100 * done / total); }
-function ring(p, size){
+function steps(done, total, live){ return total <= 30 ? segs(done, total, live) : bar(100 * done / total, live ? 'live' : ''); }
+function ring(p, size, live){
   size = size || 44; const r = (size - 6) / 2, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, p || 0));
   return s('svg', {class: 'ring', width: size, height: size, viewBox: `0 0 ${size} ${size}`, role: 'img', 'aria-label': Math.round(v) + ' percent done'},
     s('circle', {cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--track-strong)', 'stroke-width': 5}),
-    s('circle', {cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--calm)', 'stroke-width': 5, 'stroke-dasharray': c.toFixed(1),
-      'stroke-dashoffset': (c * (1 - v / 100)).toFixed(1), 'stroke-linecap': 'round', transform: `rotate(-90 ${size / 2} ${size / 2})`}),
+    s('g', {class: 'ring-arc'}, s('circle', {cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--calm)', 'stroke-width': 5, 'stroke-dasharray': c.toFixed(1),
+      'stroke-dashoffset': (c * (1 - v / 100)).toFixed(1), 'stroke-linecap': 'round', transform: `rotate(-90 ${size / 2} ${size / 2})`})),
+    live ? s('g', {class: 'ring-orb'}, s('circle', {cx: size / 2, cy: 3, r: 2.4})) : null,
     s('text', {x: '50%', y: '50%', dy: '.35em', 'text-anchor': 'middle', class: 'ring-t', fill: 'var(--strong)', style: size > 50 ? 'font-size:16px' : null}, String(Math.round(v))));
 }
 function badge(text, cls, attrs){ return h('span', Object.assign({class: 'badge ' + (cls || '')}, attrs || {}), text); }
@@ -137,8 +142,9 @@ function needRow(it, opts){
 function runRow(r, opts){
   opts = opts || {};
   const title = r.kind === 'wait' ? [h('b', {}, r.person), ': ', linked(r.title_parts, r.title, r.link)] : linked(r.title_parts, r.title, r.link);
-  const vis = r.total ? segs(r.done || 0, r.total, true) : r.pct != null ? bar(r.pct, r.late ? 'late' : r.kind === 'wait' ? 'age' : '') : null;
-  return row({mark: r.late ? 'late' : 'none', cls: 'run', title, tip: (r.person ? r.person + ': ' : '') + r.title, sub: vis,
+  const live = r.live && !r.late;
+  const vis = r.total ? segs(r.done || 0, r.total, live) : r.pct != null ? bar(r.pct, r.late ? 'late' : r.kind === 'wait' ? 'age' : live ? 'live' + (r.kind === 'delivered' ? ' clock' : '') : '') : null;
+  return row({mark: r.late ? 'late' : live ? 'live' : r.kind === 'wait' ? 'wait' : 'idle', cls: 'run', title, tip: (r.person ? r.person + ': ' : '') + r.title, sub: vis,
     under: opts.project ? projLink(r.project_id) : null,
     meta: [h('span', {class: 'step' + (r.late ? ' late-t' : '')}, r.step)]});
 }
@@ -197,7 +203,7 @@ function header(){
     h('nav', {class: 'chips', 'aria-label': 'Counts'},
       h('a', {class: 'chip need', href: '#need', title: 'Every item that needs you'}, (F.needs || 0) + ' need you · ~' + (F.minutes || 0) + ' min'),
       late ? h('a', {class: 'chip late', href: '#late', title: 'Every late item'}, late + ' late') : null,
-      h('a', {class: 'chip', href: '#running'}, RUN.length + ' running'),
+      h('a', {class: 'chip', href: '#running'}, RUN.some(r => r.live && !r.late) ? h('span', {class: 'live-dot', 'aria-hidden': 'true'}) : null, RUN.length + ' running'),
       h('a', {class: 'chip', href: '#wins'}, WINS.length + ' wins today'),
       PIPE || HAS_STATS ? h('a', {class: 'chip gh', href: '#github', title: 'PR pipeline, review requests and stats'}, 'GitHub stats') : null));
 }
@@ -236,11 +242,11 @@ function hero(){
 function projectCard(t){
   const p = byId(t.id) || {name: t.id};
   return h('li', {class: 'pcard'},
-    ring(t.pct, 46),
+    ring(t.pct, 46, t.live),
     h('div', {class: 'pc-body'},
       h('a', {class: 'pc-name', href: '#p-' + encodeURIComponent(t.id), title: p.name}, p.name),
       h('div', {class: 'pc-meta'}, p.priority ? h('b', {class: 'prio'}, p.priority) : null, p.status ? h('span', {}, p.status) : null,
-        t.steps_total ? h('span', {class: 'pc-steps'}, steps(t.steps_done, t.steps_total), h('span', {class: 'step'}, t.steps_done + ' of ' + t.steps_total + ' steps')) : null),
+        t.steps_total ? h('span', {class: 'pc-steps'}, steps(t.steps_done, t.steps_total, t.live), h('span', {class: 'step'}, t.steps_done + ' of ' + t.steps_total + ' steps')) : null),
       t.next ? h('p', {class: 'pc-next', title: t.next}, h('span', {class: 'lbl'}, 'Next '), linked(t.next_parts, t.next, null)) : null,
       h('div', {class: 'pc-refs'}, refLinks(t, 2), !(t.tickets || []).length && !(t.slack || []).length ? h('span', {class: 'muted'}, 'No ticket or channel in the data') : null)),
     h('div', {class: 'pc-badges'}, t.late ? badge(t.late + ' late', 'late') : null, t.needs ? badge(t.needs + ' for you', 'need') : null));
@@ -299,12 +305,12 @@ function projectPage(id){
   const needs = NEEDS.filter(x => x.project_id === id);
   const parked = SHELF.filter(x => x.project_id === id);
   const run = RUN.filter(x => x.project_id === id);
-  const head = h('section', {class: 'tile pj-head'}, ring(p.progress_pct, 76),
+  const head = h('section', {class: 'tile pj-head'}, ring(p.progress_pct, 76, t.live),
     h('div', {class: 'pj-hb'},
       h('div', {class: 'pc-meta'}, p.priority ? h('b', {class: 'prio'}, p.priority) : null, p.status ? h('span', {}, p.status) : null,
         p.epic ? h('span', {}, 'epic ', txt(p, 'epic')) : null,
         p.deadline ? h('span', {class: daysFrom(p.deadline) < 0 && (p.progress_pct || 0) < 100 ? 'late-t' : ''}, 'deadline ' + longDay(p.deadline)) : null),
-      t.steps_total ? h('div', {class: 'pc-steps wide'}, steps(t.steps_done, t.steps_total), h('span', {class: 'step'}, t.steps_done + ' of ' + t.steps_total + ' steps done')) : null,
+      t.steps_total ? h('div', {class: 'pc-steps wide'}, steps(t.steps_done, t.steps_total, t.live), h('span', {class: 'step'}, t.steps_done + ' of ' + t.steps_total + ' steps done')) : null,
       h('div', {class: 'pc-refs'}, h('span', {class: 'lbl'}, 'Tickets'), (t.tickets || []).length ? refLinks({tickets: t.tickets, slack: []}) : h('span', {class: 'muted'}, 'none in the data')),
       h('div', {class: 'pc-refs'}, h('span', {class: 'lbl'}, 'Slack'), (t.slack || []).length ? refLinks({tickets: [], slack: t.slack}) : h('span', {class: 'muted'}, 'none in the data')),
       p.summary ? h('p', {class: 'pj-sum'}, txt(p, 'summary')) : null));
@@ -496,6 +502,37 @@ function route(){
   pickLogo();
   drawCharts(true);
   if (name !== 'home') scrollTo(0, 0);
+  motion(name);
+}
+
+// ---------- motion ----------
+// Stagger indexes for the entrance (--d per card, --i per row), then count-ups (m2). The first load plays the
+// entrance; later routes only fade in.
+let FIRST = true;
+function countUp(el, ms){
+  const nodes = [...el.childNodes].filter(n => n.nodeType === 3 && /\d/.test(n.nodeValue));
+  if (!nodes.length) return;
+  if (!(el instanceof SVGElement)) el.style.minWidth = Math.ceil(el.getBoundingClientRect().width) + 'px';
+  const src = nodes.map(n => n.nodeValue), t0 = performance.now();
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    // Only plain counts move: the "of N" total and date parts like 12-04 stay put.
+    nodes.forEach((n, j) => { n.nodeValue = k >= 1 ? src[j] : src[j].replace(/(of )?(\d+)/g, (m, of, d, at, str) =>
+      of || str[at - 1] === '-' || str[at + m.length] === '-' ? m : String(Math.round(+d * e))); });
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function motion(name){
+  const root = document.documentElement, page = $('page'), first = FIRST;
+  FIRST = false;
+  page.querySelectorAll('.hero, .tile, details.fold-sec').forEach((el, d) => el.style.setProperty('--d', Math.min(d, 6)));
+  page.querySelectorAll('ul.list').forEach(ul => [...ul.children].forEach((li, i) => li.style.setProperty('--i', Math.min(i, 8))));
+  if (!first) { const m = page.querySelector('main.body'); if (m && MOTION >= 2) m.classList.add('route-in'); return; }
+  root.classList.add('intro');
+  setTimeout(() => root.classList.remove('intro'), 2200);
+  if (still() || name !== 'home') return;
+  if (MOTION >= 2) page.querySelectorAll('header .chip, .tile h3 .n, .ring-t, .run .step').forEach(el => countUp(el, 950));
 }
 function tooltip(){
   const tip = h('div', {class: 'tip', hidden: ''}); document.body.append(tip);

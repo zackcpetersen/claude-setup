@@ -1106,6 +1106,12 @@ def _need_row(it, today, old_sources):
             "pin": bool(it.get("pin")), "pinned_at": it.get("pinned_at") or ""}
 
 
+# `live` marks work under way, the only rows the page animates: today's milestones, jobs still reporting, deliveries
+# counting down and one-offs whose state says so. Waits on people are not live.
+LIVE_STATE_RE = re.compile(r"\b(in progress|running|under ?way|started)\b", re.I)
+NOT_LIVE_RE = re.compile(r"\bnot started\b", re.I)
+
+
 def focus_view(view, feeds, conf, now, tz):
     """Everything the one-screen home shows: the hero, up next, running, wins, the shelf, project tiles, feed note.
 
@@ -1190,7 +1196,7 @@ def focus_view(view, feeds, conf, now, tz):
             if late:
                 step = (step + ", " if step != "today" else "") + "was due " + md.isoformat()[5:]
             running.append({"kind": "today", "title": text, "title_parts": link_mentions(text, conf), "link": "",
-                            "step": step, "done": done, "total": total, "pct": pct, "late": late,
+                            "step": step, "done": done, "total": total, "pct": pct, "late": late, "live": not late,
                             "project_id": p.get("id", ""), "date": md.isoformat()})
     for pid, js in (view.get("jobs") or {}).items():
         for j in js:
@@ -1200,7 +1206,8 @@ def focus_view(view, feeds, conf, now, tz):
             running.append({"kind": "job", "title": f"{names.get(pid, pid)}: {j.get('label')}",
                             "title_parts": link_mentions(f"{names.get(pid, pid)}: {j.get('label')}", conf), "link": "",
                             "step": step + (f", done {j['eta'][5:]}" if j.get("eta") else ""), "pct": j.get("pct"),
-                            "late": bool(j.get("late")), "done": None, "total": None, "project_id": pid,
+                            "late": bool(j.get("late")), "live": not j.get("late") and not j.get("stale"),
+                            "done": None, "total": None, "project_id": pid,
                             "date": j.get("eta") or ""})
     delivered_titles, need_hids = set(), {n["hid"] for n in needs}
     pid_of = {i.get("hid"): i.get("project_id") or "" for i in list(view["inbox"]["items"]) + list(view["inbox"].get("snoozed") or [])}
@@ -1211,12 +1218,13 @@ def focus_view(view, feeds, conf, now, tz):
         running.append({"kind": "delivered", "title": d.get("title") or "", "title_parts": d.get("title_parts"),
                         "link": d.get("link") or "", "step": f"day {d['elapsed']} of {d['total']}",
                         "pct": round(100 * d["elapsed"] / d["total"]) if d.get("total") else 0, "late": bool(d.get("late")),
+                        "live": not d.get("late"),
                         "done": None, "total": None, "project_id": pid_of.get(d.get("hid"), ""), "date": d.get("due") or ""})
     for it in confirms:
         if it.get("title") in delivered_titles:
             continue
         running.append({"kind": "confirm", "title": it.get("title") or "", "title_parts": it.get("title_parts"),
-                        "link": it.get("link") or "", "step": "to confirm", "pct": None, "late": False,
+                        "link": it.get("link") or "", "step": "to confirm", "pct": None, "late": False, "live": False,
                         "done": None, "total": None, "project_id": it.get("project_id") or ""})
     for o in view.get("one_offs") or []:
         state = str(o.get("state") or "").strip()
@@ -1225,6 +1233,7 @@ def focus_view(view, feeds, conf, now, tz):
         ref = o.get("ref") or ""
         running.append({"kind": "oneoff", "title": o["title"], "title_parts": o.get("title_parts"),
                         "link": ref if _http(ref) else "", "step": state or "open", "pct": None, "late": False,
+                        "live": bool(LIVE_STATE_RE.search(state)) and not NOT_LIVE_RE.search(state),
                         "done": None, "total": None, "project_id": ""})
     waits = []
     scale = (view.get("waiting") or {}).get("scale_days") or 1
@@ -1237,7 +1246,8 @@ def focus_view(view, feeds, conf, now, tz):
             "kind": "wait", "person": w.get("person") or "someone", "title": w.get("what") or "",
             "title_parts": w.get("what_parts"), "link": w.get("link") or "",
             "step": (f"waiting {days}d" if days is not None else "waiting") + nudge,
-            "pct": round(100 * days / scale) if days is not None else None, "late": False, "done": None, "total": None,
+            "pct": round(100 * days / scale) if days is not None else None, "late": False, "live": False,
+            "done": None, "total": None,
             "project_id": w.get("project_id") or ""}))
     waits.sort(key=lambda x: -x[1])  # longest wait first, so the oldest waits stay in view
     running += [w for _, _, w in waits]
@@ -1287,6 +1297,8 @@ def focus_view(view, feeds, conf, now, tz):
         tiles.append({"id": pid, "pct": p.get("progress_pct"), "steps_done": sum(1 for i in items if i.get("state") == "done"),
                       "steps_total": len(items), "needs": sum(1 for n in needs if n["project_id"] == pid),
                       "late": sum(1 for x in late if x["project_id"] == pid), "next": nm,
+                      "live": any(r.get("live") and r["kind"] in ("today", "job", "oneoff") and r.get("project_id") == pid
+                                  for r in running),
                       "next_parts": link_mentions(nm, conf) if nm else [], **project_refs(p, conf)})
 
     merged = next((s["n"] for s in ((view.get("pipeline") or {}).get("stages") or []) if s["key"] == "merged"), 0)

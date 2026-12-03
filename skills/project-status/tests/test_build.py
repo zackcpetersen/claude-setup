@@ -58,9 +58,19 @@ class Build(unittest.TestCase):
         self.assertEqual(len(merged), 1)
         self.assertEqual((merged[0]["title"], merged[0]["kind"]), ("Merge the region 3 cutover.", "merge"))
         self.assertEqual([s["state"] for s in d["sources"]], ["ok", "ok", "ok", "ok", "ok"])
+        self.assertTrue(html.startswith("<!DOCTYPE html>"))
+        self.assertNotIn("motion", d["config"])  # unset: the page falls back to "lively"
         self.assertEqual(d["sources"][-1]["name"], "stats")
         self.assertEqual(d["strip"]["next_meeting"]["time"], "15:00")
         self.assertIn("inbox items", r.stdout)
+
+    def test_motion_setting_reaches_the_page(self):
+        cfg = json.loads((self.home / "config.json").read_text())
+        cfg["motion"] = "calm"
+        (self.home / "config.json").write_text(json.dumps(cfg))
+        r, html = self.build(self.home / "projects.json", "--config", str(self.home / "config.json"), "--home", str(self.home),
+                             "--now", NOW, "--no-state")
+        self.assertEqual(page_data(html)["config"]["motion"], "calm")
 
     def test_sample_without_home_writes_no_state(self):
         before = set(p for p in SKILL.rglob("*"))

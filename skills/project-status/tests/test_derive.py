@@ -1049,6 +1049,20 @@ class LateAndProjects(unittest.TestCase):
         run = view(data=data)["focus"]["running"]
         self.assertEqual({(r["kind"], r["project_id"]) for r in run}, {("today", "a"), ("job", "a"), ("wait", "a")})
 
+    def test_only_work_under_way_is_live(self):
+        data = {"projects": [proj("a", next_milestone="Chunk 1 of 3 copying.", next_milestone_date="2026-01-14",
+                                  jobs=[job(), job(label="Old", updated="2026-01-01T15:00:00Z")]), proj("b")],
+                "one_offs": [{"title": "Moving", "state": "in progress"}, {"title": "Idle", "state": "not started"}],
+                "waiting_on": [{"person": "Ana", "what": "the file", "project_id": "b", "since": "2026-01-10"}]}
+        focus = view(data=data)["focus"]
+        live = {(r["kind"], r["title"].split(": ")[-1]): r["live"] for r in focus["running"]}
+        self.assertTrue(live[("today", "Chunk 1 of 3 copying.")])
+        self.assertTrue(live[("job", "Backfill")])
+        self.assertFalse(live[("job", "Old")])  # a job that stopped reporting stops moving
+        self.assertEqual((live[("oneoff", "Moving")], live[("oneoff", "Idle")]), (True, False))
+        self.assertFalse(live[("wait", "the file")])  # waiting on a person is not work under way
+        self.assertEqual({t["id"]: t["live"] for t in focus["tiles"]}, {"a": True, "b": False})  # a wait alone is not work
+
     def test_shelf_holds_loose_ends_with_age_and_stale_flag(self):
         data = {"projects": [], "shelf": [
             "Read the dbt book",
