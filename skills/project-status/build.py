@@ -57,6 +57,8 @@ config.json (optional, keeps anything specific to one person or company out of t
                The page shows it at the left of the header.
   shelf        {"source": "<loose-ends page>", "cap": 12, "stale_days": 14}: where the gather step reads loose ends,
                the list's size limit ("N of 12") and the age past which a loose end is flagged.
+  motion       "calm", "lively" (default), "bold" or "off": how much the page moves. Only work under way keeps
+               moving; prefers-reduced-motion always turns it off. See the Motion block in page.css.
   focus        {"up_next": 3, "cap": 5, "parked_patterns": ["^Idea\\b"], "parked_after_days": 14, "feed_note_hours": 24}:
                the one-screen layout (see derive.DEFAULTS).
 """
@@ -259,7 +261,7 @@ def main(argv=None):
 
     page = {k: d[k] for k in ("as_of",) if k in d}
     page.setdefault("projects", [])
-    page["config"] = {k: cfg[k] for k in ("title", "tracker_url", "github_org", "source_note") if k in cfg}
+    page["config"] = {k: cfg[k] for k in ("title", "tracker_url", "github_org", "source_note", "motion") if k in cfg}
     page["config"]["inbox"] = view.pop("inbox_config")
     brand = brand_view(cfg.get("brand"), pathlib.Path(a.config).expanduser().absolute().parent if a.config else pathlib.Path.cwd())
     if brand:
