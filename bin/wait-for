@@ -59,6 +59,7 @@ SLACK_WRITE_TOOLS = ("slack_send_message", "slack_send_message_draft", "slack_sc
 SLACK_PROMPT = Path(os.path.realpath(__file__)).parent.parent / "skills" / "watch" / "slack-poll.md"
 SLACK_PROMPT_FALLBACK = "~/.claude/skills/watch/slack-poll.md"
 PLUGIN_CACHE = "~/.claude/plugins/cache"
+PLUGIN_SYNCED = "~/.claude/plugins/synced"  # org-synced plugins: <org ids>/<plugin uuid>/, named by plugin.json
 USER_SETTINGS = ("~/.claude/settings.json", "~/.claude/settings.local.json")
 BACKFILL_QUERY = (
     'query($id:String!){partitionBackfillOrError(backfillId:$id){__typename ... on PartitionBackfill'
@@ -530,6 +531,19 @@ def _tool_part(name):
     return re.sub(r"[^A-Za-z0-9]", "_", name)
 
 
+def _plugin_mcp_files():
+    """Yield (.mcp.json path, plugin name) for marketplace plugins (cache) and org-synced plugins (synced)."""
+    for f in Path(PLUGIN_CACHE).expanduser().glob("*/*/*/.mcp.json"):
+        yield f, f.parent.parent.name
+    for f in Path(PLUGIN_SYNCED).expanduser().glob("*/*/.mcp.json"):
+        try:
+            name = json.loads((f.parent / ".claude-plugin" / "plugin.json").read_text()).get("name")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(name, str) and name:
+            yield f, name
+
+
 def slack_mcp_config(prefix):
     """The Slack server's entry from its plugin's .mcp.json, as an --mcp-config string, or None.
 
@@ -537,8 +551,7 @@ def slack_mcp_config(prefix):
     costs about twenty times more, so a missing plugin stops the poll instead (see slack_command).
     """
     best = None
-    for f in Path(PLUGIN_CACHE).expanduser().glob("*/*/*/.mcp.json"):
-        plugin = f.parent.parent.name
+    for f, plugin in _plugin_mcp_files():
         try:
             data = json.loads(f.read_text())
         except (OSError, ValueError):
