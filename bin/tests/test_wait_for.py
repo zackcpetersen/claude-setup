@@ -652,7 +652,8 @@ class SlackTests(Base):
         self.cfg_path.write_text(SLACK_MD.format(tmp=self.tmp))
         self.state = self.tmp / "state" / "slack-poll.json"
         for target, repl in (("NOW", lambda: W.datetime(2026, 1, 5, 12, 0, tzinfo=W.timezone.utc)),
-                             ("PLUGIN_CACHE", str(self.tmp / "no-cache")), ("USER_SETTINGS", ())):
+                             ("PLUGIN_CACHE", str(self.tmp / "no-cache")),
+                             ("PLUGIN_SYNCED", str(self.tmp / "no-synced")), ("USER_SETTINGS", ())):
             p = mock.patch.object(W, target, repl)
             p.start()
             self.addCleanup(p.stop)
@@ -768,6 +769,27 @@ class SlackTests(Base):
         self.assertIn("--strict-mcp-config", args)
         self.assertEqual(json.loads(args[args.index("--mcp-config") + 1]),
                          {"mcpServers": {"plugin:slack:slack": {"type": "http", "url": "https://example.invalid"}}})
+
+    def test_synced_plugin_mcp_config_is_found_by_manifest_name(self):
+        # org-synced plugins live under synced/<org ids>/<plugin uuid>/, so the name comes from plugin.json
+        (self.plugin / ".mcp.json").unlink()
+        synced = self.tmp / "no-synced" / "org_ws" / "afe29730-uuid"
+        (synced / ".claude-plugin").mkdir(parents=True)
+        (synced / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "slack"}))
+        (synced / ".mcp.json").write_text(json.dumps({"slack": {"type": "http", "url": "https://synced.invalid"}}))
+        _, _, _, calls = self.slack([claude_out([])], "--once")
+        args = calls[0][0]
+        self.assertEqual(json.loads(args[args.index("--mcp-config") + 1]),
+                         {"mcpServers": {"plugin:slack:slack": {"type": "http", "url": "https://synced.invalid"}}})
+
+    def test_synced_plugin_without_manifest_is_skipped(self):
+        (self.plugin / ".mcp.json").unlink()
+        synced = self.tmp / "no-synced" / "org_ws" / "slack"
+        synced.mkdir(parents=True)
+        (synced / ".mcp.json").write_text(json.dumps({"slack": {"type": "http", "url": "https://synced.invalid"}}))
+        rc, out, _, calls = self.slack([claude_out([])], "--once")
+        self.assertTrue(out.startswith("ERROR slack plugin-missing"), out)
+        self.assertEqual(calls, [])
 
     def test_since_overrides_cursor(self):
         _, _, _, calls = self.slack([claude_out([])], "--once", "--since", "2h")
