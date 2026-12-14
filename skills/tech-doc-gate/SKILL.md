@@ -41,7 +41,7 @@ Run all four steps before calling a document ready, or before it goes to anyone.
 | Not minutes | Work from the period that already ended is not in the plan's table. |
 | Questions | Every question left in the document is a real ask of this reader. Each other question was first looked up at its source (the ticket, the thread, the code, the calendar); what the source answers is written as a fact, and what it cannot goes to its owner before sending, not onto the page. |
 | One truth | Each project is described in one place. Every date, target, count, status and owner matches everywhere it appears. |
-| Skim | The reader gets what they need in 2 minutes. A plan: 800 words or fewer, 5 sections or fewer, 1 table. A TDD or design doc can be longer, but the first screen holds the decision, the cost and the ask. |
+| Skim | The reader gets what they need in 2 minutes. There is no word cap: length is judged by whether each line earns its place. Each point is stated once, short and to the point, punchline first. Nothing is repeated, padded or over-explained, and technical detail the reader does not need to decide is left out. A plan still has 5 sections or fewer and 1 table. A TDD or design doc can be longer, but the first screen holds the decision, the cost and the ask. |
 | Skim | Terms the reader uses daily are not defined. Sections exist because this reader needs them, not because a template has them. Bullets do not all open with a bold label. |
 
 ## What the review reply is
