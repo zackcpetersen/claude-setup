@@ -1,6 +1,6 @@
 ---
 name: tech-doc-gate
-description: Use when writing, reviewing, shortening, cleaning up or about to share a plan, quarterly goals, roadmap, TDD, design doc, proposal or pod update that a manager, stakeholder or another team will read - and whenever asked if such a document is ready to share or send, or after a reader says it reads like notes, minutes or an AI summary.
+description: Required for every new document before it is shared, moved to a shared library or called ready. Use when writing, reviewing, shortening, cleaning up or about to share a plan, quarterly goals, roadmap, TDD, design doc, proposal, pod update or write-up that a manager, stakeholder, teammate or another team will read - and whenever asked if such a document is ready to share or send, or after a reader says it reads like notes, minutes or an AI summary.
 ---
 
 # Tech doc gate
@@ -8,6 +8,8 @@ description: Use when writing, reviewing, shortening, cleaning up or about to sh
 A document for a manager or stakeholder is the author's position: what we will do, in what order, what we will not do, and what it costs. It is not a record of the conversations that led there.
 
 **"Ready to share" means a critical reader would sign it. It does not mean the wording is clean.**
+
+The gate is required for every new document, not only the ones someone asks to have reviewed: run it before a document is shared, moved to a shared library or called ready. A document that has not passed stays marked Draft.
 
 Any request on such a document - "clean it up", "make it shorter", "check it's ready", "I made minor changes" - is a sign-off request. Answer the sign-off question first, then the request as worded.
 
