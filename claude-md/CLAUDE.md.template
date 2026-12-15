@@ -40,6 +40,12 @@
 - After drafting any implementation plan, run `/self-review` before presenting. Always include the self-review output so the user can see it was done.
 - Write every plan so it can be executed from a fresh context after clearing: include all interview decisions, exact paths and commands, source locations, what not to touch, and verification steps. Assume the executor has not seen the conversation.
 
+## Document gate
+- Every new document goes through the `tech-doc-gate` skill before it is shared, moved to a shared library, or called ready: plans, TDDs, design docs, proposals, roadmaps, quarterly goals, pod updates and write-ups for other people. This is a required check, not an optional one.
+- The session that wrote the document never signs it off: the gate's cold readers do. Show the gate's verdict with the document.
+- A document that fails the gate is marked Draft and handed back with the calls needed. It is never shared as ready.
+- Not covered: Slack messages, PR descriptions, ticket comments, the board, the status page, handoffs and memory files.
+
 ## Model discipline
 - Enforced by the model-discipline plugin (SETUP.md section 4): session-start rules + Agent dispatch hook. Full rules: `/model-discipline:playbook`.
 
