@@ -86,7 +86,7 @@ function ring(p, size, live){
     s('g', {class: 'ring-arc'}, s('circle', {cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--calm)', 'stroke-width': 5, 'stroke-dasharray': c.toFixed(1),
       'stroke-dashoffset': (c * (1 - v / 100)).toFixed(1), 'stroke-linecap': 'round', transform: `rotate(-90 ${size / 2} ${size / 2})`})),
     live ? s('g', {class: 'ring-orb'}, s('circle', {cx: size / 2, cy: 3, r: 2.4})) : null,
-    s('text', {x: '50%', y: '50%', dy: '.35em', 'text-anchor': 'middle', class: 'ring-t', fill: 'var(--strong)', style: size > 50 ? 'font-size:16px' : null}, String(Math.round(v))));
+    s('text', {x: '50%', y: '50%', dy: '.35em', 'text-anchor': 'middle', class: 'ring-t', fill: 'var(--strong)', style: size > 50 ? 'font-size:16px' : null}, p == null ? '-' : String(Math.round(v))));
 }
 function badge(text, cls, attrs){ return h('span', Object.assign({class: 'badge ' + (cls || '')}, attrs || {}), text); }
 
