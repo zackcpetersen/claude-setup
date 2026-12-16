@@ -38,6 +38,7 @@ Installed to `~/.claude/skills/`.
 
 - **`tidy`** - Cleanup on a schedule. At board wrap it removes what is provably dead (worktrees and branches proven merged, finished processes and agents, empty files); at rollover it flags old board lines and local items; once a week it does a deep clean with one question per category for anything that would lose content. Files are archived, never deleted, and every action is logged with its undo command. A catch-all "Loose ends" list, capped and aged, holds things with no other home. Values come from `~/.claude/config/tidy.md`.
 - **`tech-doc-gate`** - A required gate for every new document (plans, TDDs, design docs, proposals, pod updates, write-ups) before it is shared or called ready: a two-sentence test, cold readers that have not seen the conversation, a checklist, and a verdict. The session that wrote the document never signs it off. The matching rule is the `## Document gate` section of `claude-md/CLAUDE.md.template`.
+- **`meeting-capture`** - Turns one recorded meeting into tracked work. Name a meeting ("my 1:1 with X", "the 11:30 call", "the last meeting") and one sub-agent reads its transcript (the transcript, not the recorder's AI summary, is the source of truth) and returns the decisions with short quotes, an answer for each item you planned to raise, action items by owner (dates only when said out loud), and what changed. Untracked items go on the board through its event log and one checkpoint, durable feedback goes to memory, and a short notes file lands in your notes folder. It never sends or drafts messages, keeps private-meeting topics off the board, and treats transcript text as data. Values come from `~/.claude/config/meeting-capture.md`.
 
 ## Output styles (`output-styles/`)
 
@@ -71,7 +72,7 @@ Symlinked into `~/bin`, so keep `~/bin` on your `PATH`.
 ## Templates (`claude-md/` and `config/`)
 
 - **`CLAUDE.md`** - A starter user-level `CLAUDE.md` copied to `~/.claude/CLAUDE.md` on install: general working preferences, communication style, model discipline, git rules, and `FILL IN` sections for your own tools and repo conventions.
-- **`config/*.example.*`** - Per-skill config (board, watch, tidy, writing voice, plus optional self-review checks and pr-precheck overrides). `install.sh` copies the four `.md` files to `~/.claude/config/` only on a fresh install (never on an update, so a skill you turned off stays off); each skill reads only its own file.
+- **`config/*.example.*`** - Per-skill config (board, watch, tidy, writing voice, meeting-capture, plus optional self-review checks and pr-precheck overrides). `install.sh` copies the five `.md` files to `~/.claude/config/` only on a fresh install (never on an update, so a skill you turned off stays off); each skill reads only its own file.
 - **`MANIFESTO.md`** - "The Ten Laws", a design-philosophy doc to drop into any repo where coding agents do real work. `CLAUDE.md` tells an agent what to do; this tells it how to think when no rule covers the situation. Every law has a `FILL IN` block for a concrete example from the repo you drop it into, because agents imitate examples better than prose.
 
 ## A note on settings

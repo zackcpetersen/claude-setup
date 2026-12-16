@@ -56,7 +56,7 @@ fresh=no
 
 echo "Per-skill config in ~/.claude/config ..."
 mkdir -p "$HOME/.claude/config"
-for pair in "board:Work board" "watch:Watches" "tidy:Tidy" "writing-voice:Writing voice"; do
+for pair in "board:Work board" "watch:Watches" "tidy:Tidy" "writing-voice:Writing voice" "meeting-capture:Meeting capture"; do
   name="${pair%%:*}"; words="${pair#*:}"
   src="$REPO_DIR/config/$name.example.md"
   dest="$HOME/.claude/config/$name.md"

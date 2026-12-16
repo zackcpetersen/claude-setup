@@ -75,7 +75,7 @@
 
 These tools are available globally. Use them proactively when relevant - don't wait for the user to invoke the slash command.
 
-Skill config lives in `~/.claude/config/`: `board.md`, `watch.md`, `tidy.md`, `writing-voice.md`, plus optional `self-review.md` and `pr-precheck.json`. Each skill reads only its own file. Start from `config/*.example.*` in claude-setup.
+Skill config lives in `~/.claude/config/`: `board.md`, `watch.md`, `tidy.md`, `writing-voice.md`, `meeting-capture.md`, plus optional `self-review.md` and `pr-precheck.json`. Each skill reads only its own file. Start from `config/*.example.*` in claude-setup.
 
 ### Database Access
 Use `~/bin/query_db <env-file> "<sql>"` to query databases (read-only). Credentials live in each repo as gitignored `.env.db.<env>` files at the repo root; run from the repo root, e.g. `query_db .env.db.local "SELECT ..."`. Discover schema via information_schema before querying.
