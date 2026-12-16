@@ -18,6 +18,7 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `skills/sync-repos/` | `sync-repos` skill - fast-forward every repo in `~/.claude/sync-repos.json` to `origin/main` | `~/.claude/skills/` (symlink) |
 | `skills/project-status/` | `project-status` skill - a one-screen project status page (one "Do this first" card, up next, running without you, wins today, parked, project rings) built from a data file and published as a private Artifact | `~/.claude/skills/` (symlink) |
 | `skills/watch/` | `watch` skill - background waits on PRs, deploys and Dagster runs that wake the session once, plus a cheap 5-minute Slack poll that wakes the session only when you are messaged | `~/.claude/skills/` (symlink) |
+| `skills/meeting-capture/` | `meeting-capture` skill - turn one recorded meeting into tracked board items, memory and a short notes file | `~/.claude/skills/` (symlink) |
 | `output-styles/direct.md` | "Direct" output style - answer first, plain english, no hedging | `~/.claude/output-styles/` (symlink) |
 | `output-styles/momentum.md` | "Momentum" output style - Direct plus progress tracking and one next action | `~/.claude/output-styles/` (symlink) |
 | `output-styles/tldr.md` | "TLDR" output style - 1-3 sentences, expands only on request | `~/.claude/output-styles/` (symlink) |
@@ -56,7 +57,7 @@ cd claude-setup
 ./install.sh
 ```
 
-On a fresh install (no `~/.claude/CLAUDE.md` yet), `install.sh` also copies `config/board.example.md`, `watch.example.md`, `tidy.example.md` and `writing-voice.example.md` to `~/.claude/config/<name>.md`. On an existing install it never copies them: it only says which ones are missing, because a missing section can mean you turned that skill off. Copy the ones you want by hand. Skills and scripts read both places; a filled-in value in `~/.claude/config/` wins.
+On a fresh install (no `~/.claude/CLAUDE.md` yet), `install.sh` also copies `config/board.example.md`, `watch.example.md`, `tidy.example.md`, `writing-voice.example.md` and `meeting-capture.example.md` to `~/.claude/config/<name>.md`. On an existing install it never copies them: it only says which ones are missing, because a missing section can mean you turned that skill off. Copy the ones you want by hand. Skills and scripts read both places; a filled-in value in `~/.claude/config/` wins.
 
 ## Updating an existing machine
 
@@ -105,6 +106,10 @@ The manual equivalent, and what `update.sh` does under the hood:
 
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
+
+- 2026-12-16: New `meeting-capture` skill. Per machine: rerun `./install.sh`
+  to link it, then copy `config/meeting-capture.example.md` to
+  `~/.claude/config/meeting-capture.md` and fill it in.
 
 - 2026-12-02: The board's standup is now a short bulleted
   list under Yesterday and Today, with review waits grouped, and it can
@@ -328,6 +333,9 @@ Work through these once per machine:
 - With a `Projects data source`, create one Projects row with the Loose ends name and Status Parked.
 - Check with `~/bin/tidy scan --mode weekly --no-fetch` (read-only; exit 2 means a config problem it names), then `/tidy weekly --dry-run`.
 - Needs `git`, `gh`, Python 3 and `~/bin/tidy` (linked by `install.sh`).
+
+### `skills/meeting-capture/SKILL.md`
+- No file edits. Copy `config/meeting-capture.example.md` to `~/.claude/config/meeting-capture.md` and fill it in: the meeting recorder's MCP tool prefix, the notes folder, where your planned items live, the private-meeting words, your manager, and who speaks to each external partner. Needs a meeting recorder or transcription MCP server with search and transcript tools, and the `board` skill for tracking.
 
 ### `skills/review-pr/SKILL.md`
 - No file edits. Needs `gh` and the built-in `/code-review` skill. Uses the writing-voice skill named in `~/.claude/config/writing-voice.md` (copy `config/writing-voice.example.md`) when present, otherwise only the `reviewing-prs` comment rules it pastes into `dispatch-prompt.md`.
