@@ -324,7 +324,7 @@ You are a fresh reviewer for ticket {{ticket}}, implemented in the worktree at {
 Nothing is committed yet, so review the WORKING TREE, not the branch: `git -C {{worktree_path}} diff HEAD` plus the untracked files listed by `git -C {{worktree_path}} status --short` (read each one).
 
 1. Read the ticket ({{ticket_url}}) and the plan at ~/.claude/plans/{{ticket}}.md (skip the ticket in a no-ticket repo; review against the plan and the user's request).
-2. Run `/self-review implementation` on that working-tree diff against the plan and the ticket's acceptance criteria. Skip the plan-gate marker. Also check the plan itself against the repo rules (self-review Repo rules), not only the diff against the plan.
+2. Run `/self-review implementation` on that working-tree diff against the plan and the ticket's acceptance criteria. Skip the plan-gate marker. The self-review is required; report `Duplication: none` or the list. Also check the plan itself against the repo rules (self-review Repo rules), not only the diff against the plan.
 2b. Run `~/bin/pr-precheck report --repo {{worktree_path}}` and include its output.
 3. Do not run `/code-review` here; the `/pr` step runs it on the real PR.
 4. Do NOT edit, commit or push anything.
