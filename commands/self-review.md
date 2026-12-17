@@ -28,7 +28,7 @@ The subagent should review against these areas. **Only report problems.** If an 
 
 **Repo rules** -- Read the repo's CLAUDE.md and AGENTS.md (and any skills table they list), and open every repo skill whose description matches an area the change touches. Read the header comment of every edited file and every comment in it that says never, only, always or do not. Check the plan or the diff against each one, at plan time and again at diff time: a plan can pass an implementation review and still break a rule. If the change relaxes or rewrites one of these rules, do not edit it silently: find who wrote it (`git log -L` or `git blame` on the rule's lines) and raise it as a question for that person in the plan and in the PR description. If `~/.claude/config/self-review.md` exists, read it and apply the checks it lists for this repo.
 
-**Reuse before writing** -- Before writing a helper, query or utility, grep for an existing one and use it; drop fields, columns and query selections nothing reads yet.
+**Reuse before writing** -- Before writing a helper, query or utility, grep for an existing one and use it; drop fields, columns and query selections nothing reads yet. If another system already computes this, read its stored result as data; if it stores nothing, mirror its definition and name the source. Within the change, one rule lives in one place: no copy in another language, statement or file; tests run the real thing.
 
 **Patterns** -- Grep for how similar things are already done. Flag deviations from existing conventions (file placement, architecture layers, base classes, registries, utilities).
 
