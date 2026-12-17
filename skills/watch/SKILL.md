@@ -7,7 +7,7 @@ description: Use when the user asks to watch, wait for or follow up on something
 
 A working day has a lot of "wait for X, then do Y". Each wait is one background command that exits on its event. The exit wakes this session once. Nothing is polled by an agent, and nothing keeps a copy of GitHub, Slack or Dagster state. Slack is watched by one more background wait, `wait-for slack`, that wakes this session only when someone messaged the user.
 
-Nothing is watched without a yes from the user.
+Nothing is watched without a yes from the user (a standing yes in config counts).
 
 ## Config
 
@@ -19,9 +19,9 @@ Nothing in this skill names a company, person, channel or repo. Those come from 
 
 ## When to propose
 
-- In the moment: the user opens a PR, pushes a deploy, starts a Dagster run, or says "tell me when". Ask once: "Watch #n? (a) merge when green and approved (b) just tell me (c) no".
+- In the moment: the user opens a PR, pushes a deploy, starts a Dagster run, or says "tell me when". Ask once: "Watch #n? (a) merge when green and approved (b) just tell me (c) no". Log every watch or merge ask and its answer with `~/bin/ask-log add --category watch` (or `merge`), per the board skill's Open questions.
 - From the board sync: its GitHub gatherer reports `PROPOSE` lines for open PRs with no wait. Ask them together.
-- Never start a wait on your own, with two standing yeses from config: `Slack poll: on` covers `wait-for slack`, and `Merge standing yes: on` covers a `wait-for pr ... --sha <head>` on each of the user's own open PRs (start it when the PR opens or when sync reports it, and say so in one line).
+- Never start a wait on your own, with two standing yeses from config: `Slack poll: on` covers `wait-for slack`, and `Merge standing yes: on` covers a `wait-for pr ... --sha <head> --standing` on each of the user's own open PRs (start it when the PR opens or when sync reports it, and say so in one line).
 - Gate before asking: a PROPOSE or NUDGE? that an existing rule, a declined entry or an earlier answer in the session already settles is applied (or dropped into `declined`) and reported in one line, not asked again. The same goes for anything the session can verify itself (a thread already answered, a PR already merged). Only items that are the user's call reach the question.
 
 ## Start a wait
@@ -32,6 +32,7 @@ Run it as Bash with `run_in_background: true`. Always type the command as `~/bin
 |---|---|
 | PR, tell me | `~/bin/wait-for pr <owner/repo> <n>` |
 | PR, merge when ready | `~/bin/wait-for pr <owner/repo> <n> --sha <approved head>` |
+| PR, standing merge rule | `~/bin/wait-for pr <owner/repo> <n> --sha <head> --standing` |
 | Deploy | `~/bin/wait-for deploy <owner/repo> <sha>` |
 | Dagster | `~/bin/wait-for dagster run <id>` or `~/bin/wait-for dagster backfill <id>` |
 
@@ -43,11 +44,9 @@ Approval to merge comes from one of two places:
 
 ### Standing merge check
 
-Run all four on a `READY <n> <sha> approved` line. Any check that fails or cannot be read means ask, with the reason in the question.
-1. Own PR: `gh pr view <n> --repo <repo> --json author -q .author.login` equals `gh api user -q .login`.
-2. A human approved this head: `gh api repos/<repo>/pulls/<n>/reviews --paginate` has a review with `state` `APPROVED`, `user.type` `User` (a bot is `Bot`; a login without `[bot]` can still be a bot, so never judge by the name) and `commit_id` equal to `<sha>`, by someone other than the author.
-3. Not risky, keyed on something the session can read, never its own judgment: the PR has no label named on the `Risk signal` line and its body has no risk line matching it. When the repo has neither a risk label nor a template risk line, read the `Risk:` line of the plan file for this PR (`~/.claude/plans/<key>.md`); `low` passes, anything else or no line means ask. Risky means prod data, access rules, a customer-facing flow or a repo-wide change.
-4. Not `no-review-required` and no `optional-failed=` on the line: the standing rule never merges a PR nobody reviewed or one with any red check.
+Start the wait with `--standing` (only accepted when config says `Merge standing yes: on`): `~/bin/wait-for pr <owner/repo> <n> --sha <head> --standing`. On READY the script itself checks, failing closed, and appends the result: the PR is the user's own, a human (REST `user.type` `User`, since a bot login can lack `[bot]`) other than the author approved exactly this head, the line is `approved` (never `no-review-required`) with no `optional-failed=`. It then reads risk from the `Risk signal` line: `risk=high` (a risky label or a matching template line), `risk=low` (a safe label, or the template's risk line is there and does not match), or `risk=none` (no signal).
+
+Merge under the standing rule only on `standing=ok risk=low`, or `standing=ok risk=none` when the plan file for this PR (`~/.claude/plans/<key>.md`) has `Risk: low`. When a plan file exists and its `Risk:` line says high (for example a repo-wide change a label can miss), ask whatever the label says. Everything else is asked, naming the reason from the line (`standing=no:<reason>`, `risk=high`, or no plan `Risk:` line). Never judge risk by reading the diff. Risky means prod data, access rules, a customer-facing flow or a repo-wide change.
 
 Then merge exactly as below with `--match-head-commit <sha>` from the READY line, log `~/bin/board-event add merged <key> "..."` and `decided-default <key> "Merged #n: human approval on the head, checks green, risk low"`, and say "Merged #n (standing yes)".
 
@@ -60,9 +59,9 @@ The line carries the answer. Act in one short turn, no agent.
 | Event | Do |
 |---|---|
 | `READY <n> <sha> approved\|no-review-required` with approval on record (the user's words for this PR, or `READY ... approved` passing the Standing merge check) | `gh pr merge <n> --repo <repo> --squash --match-head-commit <approved sha>`, then say "Merged #n". If GitHub refuses, treat it as `HEAD_MOVED`. If the user asked to verify once deployed, start a `deploy` wait on the merge sha |
-| `READY` without approval (or a Standing merge check that failed: name the check) | Word it from the last field of the line: "#n is green and approved. Merge?" for `approved`, "#n is green, no review required. Merge?" for `no-review-required` |
+| `READY` without approval (or a Standing merge check that failed: name the check) | Word it from the fourth field of the line (and any `standing=no:<reason>` or `risk=` field): "#n is green and approved. Merge?" for `approved`, "#n is green, no review required. Merge?" for `no-review-required` |
 | `MERGED <n> <sha>` | One line. Start a `deploy` wait if the user asked for one |
-| `HEAD_MOVED <n> <sha>` | In-session approval: "#n got a new commit after your approval. Merge on the new head?" Never merge on the old approval. Standing rule: restart the wait with `--sha <new sha>`; the Standing merge check on the next READY needs a human approval of the new head |
+| `HEAD_MOVED <n> <sha>` | In-session approval: "#n got a new commit after your approval. Merge on the new head?" Never merge on the old approval. Standing rule: restart the wait with `--sha <new sha> --standing`; the next READY needs a human approval of the new head |
 | `FAILED`, `DEPLOY_FAILED`, `ERROR`, Dagster `FAILED` | One line, and also send it through the session's push notification tool |
 | `DEPLOYED` | Run the verify commands the user named, read-only, and report. Otherwise say "deployed" |
 | `CONFLICT <n>` | "#n has merge conflicts." One line. Restart the wait after the fix |
@@ -137,7 +136,7 @@ The Slack poll needs the `claude` command on the PATH and the Slack MCP plugin s
 | Merging on `READY` without `--match-head-commit` | The head may have moved while the event queued. Always pass the approved sha |
 | Merging on an old approval after `HEAD_MOVED` | In-session approval: ask again on the new head. Standing rule: restart the wait on the new sha and re-run the Standing merge check |
 | Treating a Slack reply or a green PR as approval | Approval is the user's words in this session, or `Merge standing yes: on` plus a passing Standing merge check |
-| Merging under the standing rule on a bot approval, an approval of an older commit, or `no-review-required` | Check 2 reads `user.type` and `commit_id` from the REST reviews list; check 4 never merges unreviewed |
+| Running the standing checks by hand with `gh api` | Use `--standing`; the script runs them under the `~/bin/wait-for` allow rule and fails closed |
 | Deciding a PR is low risk by reading the diff | Risk comes from the label, the template line or the plan's `Risk:` line. None of them: ask |
 | Starting a wait nobody said yes to | Propose first; the only standing yeses are the two config lines |
 | Relaying every `SLACK` event to the user | Triage first. Most events are skipped silently; only "now" events reach the user, as a question with the checks already done |
