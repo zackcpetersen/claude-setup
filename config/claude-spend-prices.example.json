@@ -1,6 +1,8 @@
 {
   "_source": "claude-api skill: SKILL.md models table, shared/models.md, shared/prompt-caching.md, shared/model-migration.md. USD per million tokens. Null means the skill gave no price: tokens are counted, dollars reported as unpriced.",
   "monthly_limit": null,
+  "plan_screen": null,
+  "_plan_screen_note": "Optional: the last figure read off your plan screen, {\"amount\": 1234.56, \"as_of\": \"2026-01-15T09:45:00-08:00\"}. --dashboard-json then shows that figure plus the estimated spend since, instead of the estimate alone. Ignored once the month changes.",
   "_limit_note": "Optional monthly limit in dollars for --dashboard-json (month to date and month-end projection against it). CLAUDE_SPEND_LIMIT or --limit win over this.",
   "_cache_note": "Cache writes: 5 minute = 1.25x input, 1 hour = 2x input (skill states these multipliers). Cache read is the skill's stated per-model figure.",
   "models": {

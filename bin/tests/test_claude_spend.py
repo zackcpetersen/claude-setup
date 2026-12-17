@@ -211,5 +211,96 @@ class DashboardTests(unittest.TestCase):
             self.assertIsNone(S.monthly_limit(None, {"monthly_limit": None}))
 
 
+class CompactionAndAnchorTests(unittest.TestCase):
+    D = datetime.date
+    PR = PRICES["models"]
+
+    def test_compaction_calls_in_record_files_count_as_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            mc = root / "proj" / "sess1" / "subagents" / "model-calls"
+            mc.mkdir(parents=True)
+            call = {"type": "model_call", "sent": {"model": "m-test"},
+                    "came": {"message": {"usage": {"input_tokens": M, "output_tokens": 0}}}}
+            lines = [{"timestamp": "2026-01-05T12:00:00Z", "sessionId": "sess1", "attachment": call},
+                     {"timestamp": "2026-01-05T13:00:00Z", "sessionId": "sess1", "attachment": call},
+                     {"timestamp": "2026-01-05T14:00:00Z", "attachment": {"type": "other"}}]
+            (mc / "calls.jsonl.record").write_text("\n".join(json.dumps(x) for x in lines) + "\nnot json\n")
+            recs = list(S.records(self.D(2026, 1, 5), self.D(2026, 1, 5), datetime.timezone.utc, root=str(root)))
+        self.assertEqual(len(recs), 2)
+        self.assertEqual({r["kind"] for r in recs}, {"main"})
+        self.assertEqual({r["model"] for r in recs}, {"m-test"})
+
+    def test_compaction_call_already_in_a_transcript_counts_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "projects"
+            mc = root / "proj" / "sess1" / "subagents" / "model-calls"
+            mc.mkdir(parents=True)
+            (root / "proj" / "sess1.jsonl").write_text(line("m1", "rq-logged", 0) + "\n")
+            def call(req):
+                return {"timestamp": "2026-01-05T12:30:00Z", "attachment": {"type": "model_call", "sent": {"model": "m-test"},
+                        "came": {"requestId": req, "usage": {"input_tokens": M, "output_tokens": 0}}}}
+            lines = [call("rq-logged"), call("rq-solo"), call("rq-solo")]
+            (mc / "calls.jsonl.record").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+            recs = list(S.records(self.D(2026, 1, 5), self.D(2026, 1, 5), datetime.timezone.utc, root=str(root)))
+        self.assertEqual(sorted(r["key"][1] for r in recs), ["rq-logged", "rq-solo"])
+
+    def test_plan_anchor_parsing(self):
+        now = datetime.datetime(2026, 1, 20, tzinfo=datetime.timezone.utc)
+        a = S.plan_anchor({"plan_screen": {"amount": 1234.56, "as_of": "2026-01-15T09:45:00-08:00"}}, now=now)
+        self.assertEqual(a[0], 1234.56)
+        self.assertEqual(a[1].utcoffset(), datetime.timedelta(hours=-8))
+        self.assertIsNotNone(S.plan_anchor({"plan_screen": {"amount": "5", "as_of": "2026-01-15T09:45:00"}}, now=now)[1].tzinfo)
+        self.assertEqual(S.plan_anchor({"plan_screen": {"amount": 0, "as_of": "2026-01-15"}}, now=now)[0], 0.0)
+        for bad in (None, {}, {"plan_screen": None}, {"plan_screen": {"amount": 5}},
+                    {"plan_screen": {"amount": "x", "as_of": "2026-01-15"}},
+                    {"plan_screen": {"amount": float("nan"), "as_of": "2026-01-15"}},
+                    {"plan_screen": {"amount": float("inf"), "as_of": "2026-01-15"}},
+                    {"plan_screen": {"amount": -1, "as_of": "2026-01-15"}},
+                    {"plan_screen": {"amount": True, "as_of": "2026-01-15"}},
+                    {"plan_screen": {"amount": 5, "as_of": "2026-01-21T00:00:00Z"}},  # in the future
+                    {"plan_screen": {"amount": 5, "as_of": "yesterday"}}):
+            self.assertIsNone(S.plan_anchor(bad, now=now), bad)
+
+    def test_headline_is_anchor_plus_spend_after_it(self):
+        when = datetime.datetime(2026, 1, 10, 12, 30, tzinfo=datetime.timezone.utc)
+        adv = [("m-adv", {"input": M, "output": 0, "cache_write_5m": 0, "cache_write_1h": 0, "cache_read": 0})]
+        recs = [rec(self.D(2026, 1, 10), hour=9), rec(self.D(2026, 1, 10), hour=14, adv=adv)]
+        d = S.dashboard(recs, self.PR, self.D(2026, 1, 10), anchor=(100.0, when), tz=datetime.timezone.utc)
+        m = d["month"]
+        self.assertEqual(m["month_to_date_ex_advisor"], 20.0)
+        self.assertEqual(m["since_anchor_ex_advisor"], 10.0)  # advisor after the anchor is left out
+        self.assertEqual(m["plan_view"], 110.0)
+        self.assertEqual(m["projected_ex_advisor"], 341.0)
+        self.assertEqual(m["plan_anchor"], {"amount": 100.0, "as_of": "2026-01-10T12:30+00:00"})
+
+    def test_anchor_is_shown_and_judged_in_the_dashboard_zone(self):
+        la = ZoneInfo("America/Los_Angeles")
+        when = datetime.datetime(2026, 1, 10, 20, 30, tzinfo=datetime.timezone.utc)
+        m = S.dashboard([rec(self.D(2026, 1, 10))], self.PR, self.D(2026, 1, 10), anchor=(5.0, when), tz=la)["month"]
+        self.assertEqual(m["plan_anchor"]["as_of"], "2026-01-10T12:30-08:00")
+
+    def test_anchor_just_after_utc_midnight_on_the_1st_is_last_month_out_west(self):
+        # 02:00 UTC on Jan 1 is still Dec 31 in Los Angeles: that figure covers December, so it is dropped.
+        when = datetime.datetime(2026, 1, 1, 2, tzinfo=datetime.timezone.utc)
+        la = ZoneInfo("America/Los_Angeles")
+        dec31 = rec(self.D(2025, 12, 31), hour=3)  # 19:00 Dec 31 local, after the anchor
+        dec31["ts"] = datetime.datetime(2026, 1, 1, 3, tzinfo=datetime.timezone.utc).astimezone(la)
+        recs = [dec31, rec(self.D(2026, 1, 2))]
+        m = S.dashboard(recs, self.PR, self.D(2026, 1, 2), anchor=(999.0, when), tz=la)["month"]
+        self.assertIsNone(m["plan_anchor"])
+        self.assertEqual(m["plan_view"], 10.0)
+        # In a UTC dashboard the anchor is this month, and only spend from the 1st on is added to it.
+        m = S.dashboard(recs, self.PR, self.D(2026, 1, 2), anchor=(999.0, when), tz=datetime.timezone.utc)["month"]
+        self.assertEqual(m["since_anchor_ex_advisor"], 10.0)
+        self.assertEqual(m["plan_view"], 1009.0)
+
+    def test_anchor_from_another_month_is_ignored(self):
+        old = (999.0, datetime.datetime(2025, 12, 31, 12, tzinfo=datetime.timezone.utc))
+        m = S.dashboard([rec(self.D(2026, 1, 10))], self.PR, self.D(2026, 1, 10), anchor=old, tz=datetime.timezone.utc)["month"]
+        self.assertEqual(m["plan_view"], 10.0)
+        self.assertIsNone(m["plan_anchor"])
+        self.assertIsNone(m["since_anchor_ex_advisor"])
+
 if __name__ == "__main__":
     unittest.main()

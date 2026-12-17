@@ -414,6 +414,27 @@ class Spend(unittest.TestCase):
         self.assertEqual(sp["shares"]["cache_read"], 0.4)
         self.assertEqual(sp["role_labels"], {"reviewer": "Reviewer", "other": "Other bx/b"})
 
+    def test_plan_anchor_fields_pass_through_and_stay_safe(self):
+        good = json.loads(json.dumps(SPEND))
+        good["month"].update({"plan_anchor": {"amount": 1234.56, "as_of": "2026-01-15T09:45-08:00<script>", "x": "LEAKME"},
+                              "since_anchor_ex_advisor": 22.22, "plan_view": 1256.78})
+        r, html = self.build(self.tool("print(" + repr(json.dumps(good)) + ")"))
+        m = page_data(html)["spend"]["month"]
+        self.assertEqual(m["plan_view"], 1256.78)
+        self.assertEqual(m["anchor"]["amount"], 1234.56)
+        self.assertEqual(m["since_anchor"], 22.22)
+        self.assertEqual(m["anchor"]["as_of"], "")  # not a clean time, so dropped
+        self.assertNotIn("LEAKME", html)
+        good["month"]["plan_anchor"]["as_of"] = "2026-01-15T09:45:00-08:00"
+        r, html = self.build(self.tool("print(" + repr(json.dumps(good)) + ")"))
+        self.assertEqual(page_data(html)["spend"]["month"]["anchor"]["as_of"], "2026-01-15T09:45-08:00")
+        bad = json.loads(json.dumps(SPEND))
+        bad["month"].update({"plan_anchor": "nope", "plan_view": float("nan")})
+        r, html = self.build(self.tool("print(" + repr(json.dumps(bad)) + ")"))
+        m = page_data(html)["spend"]["month"]
+        self.assertIsNone(m["anchor"])
+        self.assertEqual(m["plan_view"], 10.0)  # falls back to the local month-to-date
+
     def test_nan_or_odd_shapes_from_the_tool_never_break_the_page(self):
         bad = json.loads(json.dumps(SPEND))
         bad["windows"]["today"]["by_model"] = {"a": 1}

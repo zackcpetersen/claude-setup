@@ -279,21 +279,31 @@ function modelName(m){
   const x = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(m || '');
   return x ? x[1][0].toUpperCase() + x[1].slice(1) + ' ' + x[2] + (x[3] ? '.' + x[3] : '') : (m || 'unknown');
 }
-function spTile(label, w, extra){
-  return h('div', {class: 'sp-kp'}, h('span', {class: 'kp-l'}, label), h('span', {class: 'kp-v num'}, usd(w.usd)),
-    h('span', {class: 'sp-sub'}, usd(w.usd_ex_advisor) + ' without advisor'), extra || null);
+function spTile(label, w, extra, head){
+  // Headline is the plan-screen basis (no advisor); advisor-inclusive total is the sub-line.
+  return h('div', {class: 'sp-kp'}, h('span', {class: 'kp-l'}, label), h('span', {class: 'kp-v num'}, usd(head != null ? head : w.usd_ex_advisor)),
+    h('span', {class: 'sp-sub'}, usd(w.usd) + ' with advisor'), extra || null);
+}
+function spAnchorTime(a){
+  // claude-spend writes as_of in the dashboard's own zone (same zone as the day bars), so its wall time is shown as is.
+  const t = String(a.as_of || '').match(/T(\d\d):(\d\d)/); if (!t) return '';
+  const hr = +t[1], ap = hr >= 12 ? 'pm' : 'am';
+  return ' at ' + ((hr % 12) || 12) + ':' + t[2] + ap;
 }
 function spMonthMeter(){
-  const m = SP.month || {}, lim = m.limit;
-  if (!lim) return h('span', {class: 'sp-sub'}, 'On pace for ' + usd(m.projected) + ' by month end');
+  const m = SP.month || {}, lim = m.limit, cur = m.plan_view || m.mtd, a = m.anchor;
+  const basis = a ? h('span', {class: 'sp-sub'}, 'Estimate: plan screen ' + usd(a.amount) + spAnchorTime(a) + ' + about ' + usd(m.since_anchor) + ' since')
+    : h('span', {class: 'sp-sub'}, 'Estimate from local logs, no advisor');
+  if (!lim) return h('div', {}, basis, h('span', {class: 'sp-sub'}, 'On pace for ' + usd(m.projected) + ' by month end'));
   const over = m.projected > lim, scale = Math.max(lim, m.projected) || 1;
   const tick = h('span', {class: 'sp-tick', title: 'Month-end pace ' + usd(m.projected)}); tick.style.left = pct(m.projected, scale) + '%';
   const limTick = over ? h('span', {class: 'sp-lim'}) : null; if (limTick) limTick.style.left = pct(lim, scale) + '%';
   return h('div', {class: 'sp-meter' + (over ? ' is-over' : '')},
-    h('div', {class: 'sp-trk', role: 'img', 'aria-label': usd(m.mtd) + ' of ' + usd(lim) + ', on pace for ' + usd(m.projected)},
-      fill('sp-fill', pct(m.mtd, scale)), tick, limTick),
-    h('span', {class: 'sp-sub'}, h('b', {}, usd(m.mtd) + ' of ' + usd(lim)), ' on the plan screen · on pace for ',
-      h('b', {class: over ? 'sp-over' : null}, usd(m.projected)), ' by ' + md(SP.today.slice(0, 8) + String(m.days).padStart(2, '0'))));
+    h('div', {class: 'sp-trk', role: 'img', 'aria-label': 'About ' + usd(cur) + ' of ' + usd(lim) + ', on pace for ' + usd(m.projected)},
+      fill('sp-fill', pct(cur, scale)), tick, limTick),
+    h('span', {class: 'sp-sub'}, h('b', {}, 'About ' + usd(cur) + ' of ' + usd(lim)), ' · on pace for ',
+      h('b', {class: over ? 'sp-over' : null}, usd(m.projected)), ' by ' + md(SP.today.slice(0, 8) + String(m.days).padStart(2, '0'))),
+    basis);
 }
 function spDaily(data, Wd){
   return vbars({labels: data.map(x => x.date), series: [{values: data.map(x => x.usd), cls: 'th-bar'}], H: 150, pl: 40, minBw: 4, maxBw: 26, pad: 4,
@@ -338,7 +348,7 @@ function spendTab(){
   const w = SP.windows, box = h('div', {class: 'sp-two even'}, spBreakdowns());
   return h('div', {class: 'spend', id: 'spend'},
     h('div', {class: 'sp-head'}, h('span', {class: 'muted'}, 'Claude Code · updated ' + clock(SP.generated_at))),
-    h('div', {class: 'sp-tiles'}, spTile('Today', w.today), spTile('This week', w.week), spTile('This month', w.month, spMonthMeter())),
+    h('div', {class: 'sp-tiles'}, spTile('Today', w.today), spTile('This week', w.week), spTile('This month', w.month, spMonthMeter(), (SP.month || {}).plan_view)),
     h('div', {class: 'sp-two'}, h('div', {class: 'sp-card'}, h('h3', {}, 'Per day this month'), chart('spend-daily', spDaily, SP.daily || [])), spTop()),
     h('div', {class: 'sp-bar-head'}, h('h3', {}, 'Where it went'), spToggle(box)), box,
     spStats(),

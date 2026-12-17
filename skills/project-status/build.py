@@ -196,6 +196,12 @@ def _dict(v):
     return v if isinstance(v, dict) else {}
 
 
+def _iso_time(v):
+    """An ISO date-time cut to minutes with its offset ("2026-01-15T09:45-08:00"), or "" for anything else."""
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(Z|[+-]\d\d:\d\d)?$", v) if isinstance(v, str) else None
+    return m.group(1) + (m.group(2) or "") if m else ""
+
+
 def _text(v, n):
     """Free text from a feed (a sprint or status name): strings only, ticket-key shapes and markup removed."""
     if not isinstance(v, str):
@@ -231,6 +237,7 @@ def spend_clean(d):
                   "avg_run": [{"key": _role(x.get("key")), "runs": int(_num(x.get("runs"))), "usd": _num(x.get("usd"))}
                               for x in _list(w.get("avg_run_usd_by_role"), 12) if isinstance(x, dict)]}
     m = d.get("month") if isinstance(d.get("month"), dict) else {}
+    a = m.get("plan_anchor")
     ts = d.get("token_shares") if isinstance(d.get("token_shares"), dict) else {}
     top = []
     for x in _list(d.get("top_runs_today"), 5):
@@ -250,7 +257,11 @@ def spend_clean(d):
         "runs_today": int(_num(d.get("agent_runs_today"))),
         "month": {"day": int(_num(m.get("day"))), "days": int(_num(m.get("days_in_month"))),
                   "mtd": _num(m.get("month_to_date_ex_advisor")), "projected": _num(m.get("projected_ex_advisor")),
-                  "limit": _num(m.get("limit")) or None},
+                  "limit": _num(m.get("limit")) or None,
+                  "plan_view": _num(m.get("plan_view")) or _num(m.get("month_to_date_ex_advisor")),
+                  "anchor": ({"amount": _num(a.get("amount")), "as_of": _iso_time(a.get("as_of"))}
+                             if isinstance(a, dict) else None),
+                  "since_anchor": _num(m.get("since_anchor_ex_advisor"))},
     }
 
 

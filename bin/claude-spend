@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Estimate Claude Code spend from local transcripts. Local only, stdlib only."""
-import argparse, json, os, re, sys, glob, datetime, calendar, collections
+import argparse, json, os, re, sys, glob, datetime, calendar, collections, math
 from zoneinfo import ZoneInfo
 
 # Agent types for --by role and --dashboard-json. A subagent is matched on its name first, then its own
@@ -45,6 +45,25 @@ def monthly_limit(arg=None, cfg=None):
             except (TypeError, ValueError):
                 continue
     return None
+
+def plan_anchor(cfg, now=None):
+    """(amount, as_of) from "plan_screen": {"amount": 1234.56, "as_of": "<ISO time>"} in the prices file: the last
+    figure read off the plan screen. None when unset, unreadable, negative, or timed in the future; a time with no
+    zone counts as this machine's."""
+    a = (cfg or {}).get("plan_screen")
+    if not isinstance(a, dict) or isinstance(a.get("amount"), bool):
+        return None
+    try:
+        amount = float(a["amount"])
+        when = datetime.datetime.fromisoformat(str(a["as_of"]).replace("Z", "+00:00"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not math.isfinite(amount) or amount < 0:
+        return None
+    when = when if when.tzinfo else when.astimezone()
+    if when > (now or datetime.datetime.now(datetime.timezone.utc)):
+        return None
+    return amount, when
 
 def price_for(p, prompt_tokens):
     if p.get("long_prompt") and prompt_tokens > p.get("long_prompt_threshold", 1 << 60):
@@ -125,12 +144,53 @@ def to_local(dt, tz):
     """Convert to the chosen zone, or to this machine's own zone when tz is None."""
     return dt.astimezone(tz) if tz else dt.astimezone()
 
+def _usage_in(x):
+    """The first {model, usage} pair inside a parsed reply, searched depth first."""
+    if isinstance(x, dict):
+        if isinstance(x.get("usage"), dict):
+            return x.get("model"), x["usage"]
+        for v in x.values():
+            r = _usage_in(v)
+            if r:
+                return r
+    elif isinstance(x, list):
+        for v in x:
+            r = _usage_in(v)
+            if r:
+                return r
+    return None
+
+def model_call_lines(f):
+    """Lines of a model-calls/*.record file (context compaction calls, which the session transcript never logs),
+    turned into the transcript's line shape. The request carries the model; its reply carries the usage."""
+    model = None
+    for line in f:
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        a = o.get("attachment") if isinstance(o, dict) else None
+        if not isinstance(a, dict) or a.get("type") != "model_call":
+            continue
+        if isinstance(a.get("sent"), dict):
+            model = a["sent"].get("model") or model
+        came = a.get("came")
+        found = _usage_in(came)
+        if found and o.get("timestamp"):
+            req = came.get("requestId") if isinstance(came, dict) else None
+            yield {"timestamp": o["timestamp"], "sessionId": o.get("sessionId"), "requestId": req,
+                   "message": {"id": None, "model": found[0] or model, "usage": found[1]}}
+
 def records(since, until, tz=None, root=ROOT):
-    """Yield dicts: day, ts, model, kind(main|sub|advisor), session, project, tokens, own_cost."""
+    """Yield dicts: day, ts, model, kind(main|sub|advisor), session, project, tokens, own_cost.
+    Reads session and subagent transcripts (*.jsonl) and the compaction calls in model-calls/*.record."""
     seen = {}  # (msgid, reqid) -> index into out
+    compact = {}  # requestId (or a unique stand-in) -> compaction call
     out = []
     lo = datetime.datetime.combine(since, datetime.time.min, tz).timestamp() - 86400
-    for path in glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True):
+    paths = glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)
+    paths += glob.glob(os.path.join(root, "**", "model-calls", "*.record"), recursive=True)
+    for path in paths:
         try:
             if os.path.getmtime(path) < lo:
                 continue
@@ -138,17 +198,21 @@ def records(since, until, tz=None, root=ROOT):
             continue
         rel = os.path.relpath(path, root).split(os.sep)
         project = rel[0]
-        is_sub = "subagents" in rel
+        compaction = path.endswith(".record")
+        is_sub = "subagents" in rel and not compaction
         fname_session = rel[1][:-6] if len(rel) == 2 else rel[1]
         file_role = subagent_role(path) if is_sub else None
         with open(path, errors="replace") as f:
-            for line in f:
-                if '"usage"' not in line:
-                    continue
-                try:
-                    o = json.loads(line)
-                except ValueError:
-                    continue
+            for line in (model_call_lines(f) if compaction else f):
+                if not compaction:
+                    if '"usage"' not in line:
+                        continue
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                else:
+                    o = line
                 m = o.get("message")
                 if not isinstance(m, dict) or not isinstance(m.get("usage"), dict):
                     continue
@@ -170,6 +234,13 @@ def records(since, until, tz=None, root=ROOT):
                        "run": path if is_sub else None,
                        "session": o.get("sessionId") or fname_session, "project": project,
                        "tokens": tok(u), "cost": o.get("costUSD"), "key": key, "adv": []}
+                if compaction:
+                    # Counted after the loop, unless a transcript already logged the same request.
+                    if key[1]:
+                        compact.setdefault(key[1], rec)
+                    else:
+                        compact[object()] = rec
+                    continue
                 for it in u.get("iterations") or []:
                     if it.get("type") == "advisor_message" and it.get("model"):
                         rec["adv"].append((it["model"], tok(it)))
@@ -182,13 +253,15 @@ def records(since, until, tz=None, root=ROOT):
                         continue
                     seen[key] = len(out)
                 out.append(rec)
+    logged = {r["key"][1] for r in out if r["key"][1]}
+    out.extend(r for k, r in compact.items() if k not in logged)
     return out
 
 def _parts(rec):
     """(model, role, tokens, own cost) for the call itself and each advisor call inside it."""
     return [(rec["model"], rec["role"], rec["tokens"], rec["cost"])] + [(m, "advisor", t, None) for m, t in rec["adv"]]
 
-def dashboard(recs, prices, today, limit=None, now=None):
+def dashboard(recs, prices, today, limit=None, now=None, anchor=None, tz=None):
     """Everything the status page's Spend section needs, in one dict. Never includes session ids, project
     folders, agent names or task descriptions: runs are labeled by role only."""
     monday = today - datetime.timedelta(days=today.weekday())
@@ -206,6 +279,11 @@ def dashboard(recs, prices, today, limit=None, now=None):
     shares = {k: {"tokens": 0, "usd": 0.0} for k in tok_kinds}
     runs_today = {}
     unpriced = collections.Counter()
+    if anchor:
+        anchor = (anchor[0], to_local(anchor[1], tz))  # judge and show it in the dashboard's own zone
+        if (anchor[1].year, anchor[1].month) != (today.year, today.month):
+            anchor = None  # a figure from another month says nothing about this one
+    since_anchor = 0.0
     for rec in recs:
         for model, role, t, own in _parts(rec):
             parts = None if own is not None else cost_parts(prices, model, t)
@@ -228,6 +306,8 @@ def dashboard(recs, prices, today, limit=None, now=None):
                     w["runs"].add(rec["run"])
                     w["runs_by_role"][role].add(rec["run"])
                     w["run_usd_by_role"][role] += usd
+            if anchor and role != "advisor" and rec["ts"] > anchor[1] and first <= rec["day"] <= today:
+                since_anchor += usd
             d = days.get(rec["day"].isoformat())
             if d is not None:
                 d["usd"] += usd
@@ -259,7 +339,8 @@ def dashboard(recs, prices, today, limit=None, now=None):
     tot_usd = sum(v["usd"] for v in shares.values()) or 1
     dim = calendar.monthrange(today.year, today.month)[1]
     mtd = W["month"]["usd_ex_advisor"]
-    projected = mtd / today.day * dim
+    plan_view = anchor[0] + since_anchor if anchor else mtd
+    projected = plan_view / today.day * dim
     out = {
         "generated_at": (now or datetime.datetime.now(datetime.timezone.utc)).isoformat(timespec="seconds"),
         "today": today.isoformat(),
@@ -274,6 +355,9 @@ def dashboard(recs, prices, today, limit=None, now=None):
                            for r in top],
         "agent_runs_today": len(runs_today),
         "month": {"days_in_month": dim, "day": today.day, "month_to_date_ex_advisor": rnd(mtd),
+                  "plan_anchor": {"amount": rnd(anchor[0]), "as_of": anchor[1].isoformat(timespec="minutes")} if anchor else None,
+                  "since_anchor_ex_advisor": rnd(since_anchor) if anchor else None,
+                  "plan_view": rnd(plan_view),
                   "projected_ex_advisor": rnd(projected), "limit": limit,
                   "over_limit": bool(limit) and projected > limit, "basis": "excludes advisor calls, like the plan screen"},
         "unpriced_models": dict(unpriced),
@@ -303,7 +387,7 @@ def main(argv=None):
     if a.dashboard_json:
         start = min(today.replace(day=1), today - datetime.timedelta(days=today.weekday()))
         recs = records(start, today, tz, ROOT)
-        print(json.dumps(dashboard(recs, prices, today, monthly_limit(a.limit, cfg)), indent=1))
+        print(json.dumps(dashboard(recs, prices, today, monthly_limit(a.limit, cfg), anchor=plan_anchor(cfg), tz=tz), indent=1))
         return
     recs = records(since, until, tz, ROOT)
 
