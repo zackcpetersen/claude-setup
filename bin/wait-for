@@ -213,28 +213,26 @@ def load_config(path=None):
             "merge_standing": watches.get("Merge standing yes", "").strip().lower() == "on",
             "risk_labels": [m.strip().lower() for m in re.findall(r"(?<!safe )label\s+([^,\"]+)", watches.get("Risk signal", ""))],
             "safe_labels": [m.strip().lower() for m in re.findall(r"safe label\s+([^,\"]+)", watches.get("Risk signal", ""))],
-            "risk_lines": [m.strip().lower() for m in re.findall(r'template\s+"([^"]+)"', watches.get("Risk signal", ""))]}
+            "risk_lines": [m.strip().lower() for m in re.findall(r'(?<!safe )template\s+"([^"]+)"', watches.get("Risk signal", ""))],
+            "safe_lines": [m.strip().lower() for m in re.findall(r'safe template\s+"([^"]+)"', watches.get("Risk signal", ""))]}
 
 
-def risk_level(labels, body, risk_labels, risk_lines, safe_labels=()):
-    """high: a risk label or a risk line matches. low: a safe label, or the body has a risk line (same prefix) that
-    does not match. none: no signal at all, so the session falls back to the plan's Risk: line."""
+def risk_level(labels, body, risk_labels, risk_lines, safe_labels=(), safe_lines=()):
+    """high: a risky label or line matches. low: only a positive safe label or line, never the absence of a risky one.
+    none: neither, so the session falls back to the plan's Risk: line."""
     names = {name.lower() for name in labels}
     if set(risk_labels) & names:
         return "high"
     text = [ln.strip(" -*#>\t").lower() for ln in (body or "").splitlines()]
     if any(rl in ln for rl in risk_lines for ln in text):
         return "high"
-    if set(safe_labels) & names:
+    if set(safe_labels) & names or any(sl in ln for sl in safe_lines for ln in text):
         return "low"
-    prefixes = {rl.split(":", 1)[0] + ":" for rl in risk_lines if ":" in rl}
-    return "low" if any(ln.startswith(px) for px in prefixes for ln in text) else "none"
+    return "none"
 
 
 def standing_check(repo, number, head, line, cfg):
     """The facts for the watch skill's standing merge rule, appended to a READY line. Anything unread fails closed."""
-    if line.split()[3] != "approved":
-        return "standing=no:no-review-required"
     if " optional-failed=" in line:
         return "standing=no:optional-failed"
     try:
@@ -252,7 +250,7 @@ def standing_check(repo, number, head, line, cfg):
                for f in (r.split("\t") for r in rows) if len(f) == 4):
         return "standing=no:no-human-approval-on-head"
     labels = [lab.get("name", "") for lab in info.get("labels") or []]
-    return f"standing=ok risk={risk_level(labels, info.get('body'), cfg['risk_labels'], cfg['risk_lines'], cfg['safe_labels'])}"
+    return f"standing=ok risk={risk_level(labels, info.get('body'), cfg['risk_labels'], cfg['risk_lines'], cfg['safe_labels'], cfg['safe_lines'])}"
 
 
 def _split_list(text):

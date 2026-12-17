@@ -184,7 +184,7 @@ Shipping is not the finish line; the tail is part of the work.
 - Every plan lists its full tail as numbered steps (review comments, prod check, consumer confirmation, docs) and its expected follow-ups, each marked included or cut with the reason (the planner prompt requires it).
 - Should-fix review findings land in the same PR. The one exception is a finding that collides with another open PR; it goes to that PR or gets a deferral.
 - A deferral is never silent: it gets a ticket and a date on the spot (in a no-ticket repo, a Loose ends item or a plan-file line with a date), and a `decided-default` event saying so.
-- Every finish (a stream reaching done, `/pr` finishing, a wrap) reports one close-out line: `Done <n> of <m>. Carried over: <item>, <ticket or Loose ends>, <date>` (or `Carried over: none`). The counts are the plan's numbered steps including the tail.
+- Every finish (a stream reaching done, `/pr` finishing, a wrap) reports one close-out line: `Done <n> of <m>. Carried over: <item>, <ticket or Loose ends>, <date>` (or `Carried over: none`). The counts are the plan's numbered steps including the tail at stream done, the steps up to the merge at a PR finish, and the goal outcomes at wrap.
 
 ## Keeping facts current
 

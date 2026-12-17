@@ -114,7 +114,7 @@ class StandingMergeTests(Base):
         super().setUp()
         self.cfg_path.write_text(CFG_MD.format(tmp=self.tmp).replace(
             "- Connectors: slack mcp__slack__",
-            '- Connectors: slack mcp__slack__\n- Merge standing yes: on <!-- note -->\n- Risk signal: label risky, label risk: medium, safe label risk: low, template "Risk: High"'))
+            '- Connectors: slack mcp__slack__\n- Merge standing yes: on <!-- note -->\n- Risk signal: label risky, label risk: medium, safe label risk: low, template "Risk: High", safe template "Risk: Low"'))
 
     def run_standing(self, v=None, author="me", me="me", reviews=None, labels=(), body="", checks=None, raw_reviews=None):
         reviews = [("rev", "User", "APPROVED", H1)] if reviews is None else reviews
@@ -135,6 +135,8 @@ class StandingMergeTests(Base):
 
     def test_no_signal_means_none(self):
         self.assertEqual(self.run_standing(), f"READY 7 {H1} approved standing=ok risk=none")
+        # a risk line worded some other way is not a positive low signal
+        self.assertTrue(self.run_standing(body="Risk: Medium").endswith("risk=none"))
 
     def test_risk_label_and_line_mean_high(self):
         self.assertTrue(self.run_standing(labels=["Risky"]).endswith("standing=ok risk=high"))
@@ -162,8 +164,10 @@ class StandingMergeTests(Base):
         self.assertTrue(self.run_standing(author="someone").endswith("standing=no:not-own-pr"))
         self.assertTrue(self.run_standing(me="").endswith("standing=no:not-own-pr"))
 
-    def test_no_review_required_and_optional_failures_fail_closed(self):
-        self.assertTrue(self.run_standing(view(reviewDecision="")).endswith("standing=no:no-review-required"))
+    def test_review_not_required_and_optional_failures(self):
+        # no required review in the repo: a human approval of the head still counts, its absence still blocks
+        self.assertEqual(self.run_standing(view(reviewDecision="")), f"READY 7 {H1} no-review-required standing=ok risk=none")
+        self.assertTrue(self.run_standing(view(reviewDecision=""), reviews=[]).endswith("standing=no:no-human-approval-on-head"))
         v = view(statusCheckRollup=[OK, BAD], mergeStateStatus="UNSTABLE")
         self.assertTrue(self.run_standing(v, checks=[{"name": "build", "bucket": "pass"}]).endswith("standing=no:optional-failed"))
 

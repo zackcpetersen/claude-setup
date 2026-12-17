@@ -120,6 +120,27 @@ class AskLogTests(unittest.TestCase):
         self.assertEqual((code, out), (0, "no asks logged\n"))
         self.assertIn("does not parse", err)
 
+    def test_failed_write_and_unreadable_log_exit_1(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.mkdir()  # a folder where the file should be
+        code, _, err = self.run_cli("add", "--category", "wording", "--question", "q", "--recommended", "a", "--chosen", "a")
+        self.assertEqual(code, 1)
+        self.assertIn("not logged", err)
+        self.assertEqual(self.run_cli("report")[0], 1)
+
+    def test_limits_and_bad_decide(self):
+        code, _, err = self.run_cli("add", "--category", "wording", "--question", "x" * 301, "--recommended", "a", "--chosen", "a")
+        self.assertEqual(code, 2)
+        self.assertIn("300", err)
+        self.assertEqual(self.run_cli("decide", "--category", "misc", "--status", "adopted")[0], 2)
+
+    def test_declined_then_adopted(self):
+        for _ in range(3):
+            self.ask("cleanup", "Fix now")
+        self.run_cli("decide", "--category", "cleanup", "--status", "declined")
+        self.run_cli("decide", "--category", "cleanup", "--status", "adopted")
+        self.assertEqual(self.report()["cleanup"]["verdict"], "adopted")
+
     def test_categories_lists_user_only(self):
         _, out, _ = self.run_cli("categories")
         self.assertIn("prod-run: a production run, re-run or data fix (always asked)", out)

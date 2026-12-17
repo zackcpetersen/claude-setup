@@ -46,6 +46,10 @@ class Invalid(Exception):
     """A usage or validation error: exit 2."""
 
 
+class Unreadable(Exception):
+    """The log cannot be read: exit 1."""
+
+
 def utcnow():
     return datetime.now(timezone.utc)
 
@@ -119,7 +123,11 @@ def decide(args):
 def read_entries():
     path = log_path()
     out = []
-    for raw in (path.read_text() if path.exists() else "").splitlines():
+    try:
+        text = path.read_text() if path.exists() else ""
+    except OSError as e:
+        raise Unreadable(str(e))
+    for raw in text.splitlines():
         try:
             entry = json.loads(raw)
         except ValueError:
@@ -207,6 +215,9 @@ def main(argv=None):
     except Invalid as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    except Unreadable as e:
+        print(f"warning: cannot read the log: {e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

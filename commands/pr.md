@@ -166,7 +166,7 @@ After completing the workflow, provide:
 3. **PR Details**: PR number, title, and URL
 4. **CI Status**: Final state of required checks after the babysit loop (green / blocked + reason)
 5. **Self Review**: effort used, findings count, applied / dismissed / deferred, or "skipped (fix push)" / "unavailable: <reason>", decided by default: <list>
-6. **Close-out**: `Done <n> of <m>. Carried over: <item>, <ticket>, <date>` (or `Carried over: none`), counting the plan's numbered steps including the tail when a plan exists, else the PR's own steps (PR open, CI green, findings handled, review asked)
+6. **Close-out**: `Done <n> of <m>. Carried over: <item>, <ticket>, <date>` (or `Carried over: none`), counting the plan's steps up to this PR's merge when a plan exists, else the PR's own steps (PR open, CI green, findings handled, review asked); steps after the merge are not carried over here
 7. **Next Steps**: Any follow-up actions needed (e.g., requesting reviews, manual conflict resolution). Review asks and replies on the PR follow the `reviewing-prs` skill
 
 ## Key Reminders

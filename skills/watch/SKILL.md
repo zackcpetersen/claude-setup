@@ -7,7 +7,7 @@ description: Use when the user asks to watch, wait for or follow up on something
 
 A working day has a lot of "wait for X, then do Y". Each wait is one background command that exits on its event. The exit wakes this session once. Nothing is polled by an agent, and nothing keeps a copy of GitHub, Slack or Dagster state. Slack is watched by one more background wait, `wait-for slack`, that wakes this session only when someone messaged the user.
 
-Nothing is watched without a yes from the user (a standing yes in config counts).
+Nothing is watched without a yes from the user. A standing yes in config counts (`Slack poll: on`, `Merge standing yes: on`).
 
 ## Config
 
@@ -44,11 +44,11 @@ Approval to merge comes from one of two places:
 
 ### Standing merge check
 
-Start the wait with `--standing` (only accepted when config says `Merge standing yes: on`): `~/bin/wait-for pr <owner/repo> <n> --sha <head> --standing`. On READY the script itself checks, failing closed, and appends the result: the PR is the user's own, a human (REST `user.type` `User`, since a bot login can lack `[bot]`) other than the author approved exactly this head, the line is `approved` (never `no-review-required`) with no `optional-failed=`. It then reads risk from the `Risk signal` line: `risk=high` (a risky label or a matching template line), `risk=low` (a safe label, or the template's risk line is there and does not match), or `risk=none` (no signal).
+Start the wait with `--standing` (only accepted when config says `Merge standing yes: on`): `~/bin/wait-for pr <owner/repo> <n> --sha <head> --standing`. On READY the script itself checks, failing closed, and appends the result: the PR is the user's own, a human (REST `user.type` `User`, since a bot login can lack `[bot]`) other than the author approved exactly this head (this holds even where the repo requires no review, so `no-review-required` is fine when it is there), and the line has no `optional-failed=`. It then reads risk from the `Risk signal` line: `risk=high` (a risky label or a matching template line), `risk=low` (only a positive safe label or safe template line; the absence of a risky one never counts), or `risk=none` (no signal).
 
 Merge under the standing rule only on `standing=ok risk=low`, or `standing=ok risk=none` when the plan file for this PR (`~/.claude/plans/<key>.md`) has `Risk: low`. When a plan file exists and its `Risk:` line says high (for example a repo-wide change a label can miss), ask whatever the label says. Everything else is asked, naming the reason from the line (`standing=no:<reason>`, `risk=high`, or no plan `Risk:` line). Never judge risk by reading the diff. Risky means prod data, access rules, a customer-facing flow or a repo-wide change.
 
-Then merge exactly as below with `--match-head-commit <sha>` from the READY line, log `~/bin/board-event add merged <key> "..."` and `decided-default <key> "Merged #n: human approval on the head, checks green, risk low"`, and say "Merged #n (standing yes)".
+Then merge exactly as below with `--match-head-commit <sha>` from the READY line, log `~/bin/board-event add merged <key> "..."` and `decided-default <key> "Merged #n. Why: a person approved this exact version, every check is green and it is marked low risk."`, and say "Merged #n (standing yes)".
 
 Track every running wait: keep its background task id and exact command in your notes. The wrap handoff lists them.
 
@@ -58,7 +58,7 @@ The line carries the answer. Act in one short turn, no agent.
 
 | Event | Do |
 |---|---|
-| `READY <n> <sha> approved\|no-review-required` with approval on record (the user's words for this PR, or `READY ... approved` passing the Standing merge check) | `gh pr merge <n> --repo <repo> --squash --match-head-commit <approved sha>`, then say "Merged #n". If GitHub refuses, treat it as `HEAD_MOVED`. If the user asked to verify once deployed, start a `deploy` wait on the merge sha |
+| `READY <n> <sha> approved\|no-review-required` with approval on record (the user's words for this PR, or a `standing=ok` line passing the Standing merge check) | `gh pr merge <n> --repo <repo> --squash --match-head-commit <approved sha>`, then say "Merged #n". If GitHub refuses, treat it as `HEAD_MOVED`. If the user asked to verify once deployed, start a `deploy` wait on the merge sha |
 | `READY` without approval (or a Standing merge check that failed: name the check) | Word it from the fourth field of the line (and any `standing=no:<reason>` or `risk=` field): "#n is green and approved. Merge?" for `approved`, "#n is green, no review required. Merge?" for `no-review-required` |
 | `MERGED <n> <sha>` | One line. Start a `deploy` wait if the user asked for one |
 | `HEAD_MOVED <n> <sha>` | In-session approval: "#n got a new commit after your approval. Merge on the new head?" Never merge on the old approval. Standing rule: restart the wait with `--sha <new sha> --standing`; the next READY needs a human approval of the new head |

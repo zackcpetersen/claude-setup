@@ -85,7 +85,7 @@ Use `~/bin/query_db <env-file> "<sql>"` to query databases (read-only). Credenti
 <!-- FILL IN -->
 - Tracker: <Jira | Linear | GitHub Issues>, via <MCP plugin name>
 - Ticket URL format: <base url>/<TICKET>
-- Creating tickets needs a yes. Comments and transitions on my own tickets go straight on.
+- Creating tickets needs a yes, except a ticket that records a deferral (a follow-up cut from finished work). Comments and transitions on my own tickets go straight on.
 
 <!-- FILL IN: add sections for any other machine-specific tools here (log search, ticket tracker MCP, etc.) -->
 
