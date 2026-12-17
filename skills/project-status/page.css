@@ -255,12 +255,61 @@ footer{font-size:11.5px;color:var(--muted);display:flex;gap:6px 16px;flex-wrap:w
 .pl-pill.ok{background:var(--accent-ink);color:var(--card)}
 .pl-pill.done{background:var(--track);color:var(--text);font-weight:400}
 
-@media (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.grid>.col:first-child{grid-column:1/-1}.kp-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Stats page tabs (PRs, Tickets, Spend). Spend and Tickets have no animation on purpose. */
+.st-tabs{display:flex;margin:-2px 0 2px}
+.kp-row.six{grid-template-columns:repeat(6,minmax(0,1fr))}
+.kp-sub{grid-column:1/3;font-size:12px;color:var(--muted)}
+.pair-legend{margin:2px 0 4px}
+.pb-a{fill:var(--chart-2)} .pb-b{fill:var(--chart-1)}
+.vs-row .trk{position:relative}
+.vs-row .trk .fill{position:absolute;left:0;top:0}
+.fill.vs-all,.sk-sw.vs-all{background:color-mix(in srgb,var(--chart-1) 35%,var(--track))}
+.fill.vs-in,.sk-sw.vs-in{background:var(--chart-1)}
+.spend{display:flex;flex-direction:column;gap:12px}
+.sp-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sp-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.sp-kp,.sp-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
+.sp-kp{display:flex;flex-direction:column;gap:3px}
+.sp-sub{font-size:12.5px;color:var(--muted)}
+.sp-sub b{color:var(--strong);font-weight:700}
+.sp-sub b.sp-over{color:var(--alert-ink)}
+.sp-meter{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.sp-trk{position:relative;height:10px;background:var(--track);border-radius:5px}
+.sp-fill{height:100%;background:var(--chart-1);border-radius:5px}
+.is-over .sp-fill{background:var(--alert)}
+.sp-tick{position:absolute;top:-4px;width:2px;height:18px;background:var(--strong);transform:translateX(-1px)}
+.sp-lim{position:absolute;top:-4px;width:2px;height:18px;background:var(--alert-ink);transform:translateX(-1px)}
+.sp-card h3,.sp-bar-head h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)}
+.sp-two{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:12px;align-items:start}
+.sp-two.even{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sp-bar-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:-4px}
+.sp-bar-head h3{margin:0}
+.segd button{font:inherit;font-size:12.5px;padding:4px 12px;border:0;border-radius:999px;background:none;color:var(--text);cursor:pointer;min-height:28px}
+.segd button:hover{background:var(--track)}
+.segd button[aria-pressed="true"]{background:var(--strong);color:var(--card)}
+.segd button:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+.sp-bars{display:flex;flex-direction:column;gap:7px}
+.sp-row{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:12.5px}
+.sp-row .trk{height:12px}
+.sp-name{color:var(--strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-v{color:var(--muted);white-space:nowrap;min-width:6.5em;text-align:right}
+.sp-v b{color:var(--strong)}
+.sp-top{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.sp-top li{display:flex;justify-content:space-between;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.sp-top li:last-child{border-bottom:0;padding-bottom:0}
+.sp-top b{color:var(--strong)}
+.sp-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.sp-stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.sp-stat b{font-size:20px;color:var(--strong);line-height:1.15}
+.sp-stat span{font-size:12px;color:var(--muted)}
+.sp-note{margin:0;font-size:11.5px;color:var(--muted)}
+@media (max-width:900px){.sp-tiles,.sp-two,.sp-two.even{grid-template-columns:minmax(0,1fr)}.sp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1100px){.kp-row.six{grid-template-columns:repeat(3,minmax(0,1fr))}.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.grid>.col:first-child{grid-column:1/-1}.kp-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:720px){.grid{grid-template-columns:minmax(0,1fr)}.hero h2{font-size:22px}.chips{margin-left:0}
   .row .t{display:block;-webkit-line-clamp:unset}.row{flex-wrap:wrap}.rm{max-width:none;margin-left:17px}
   .pc-next{white-space:normal}.th-grid2{grid-template-columns:minmax(0,1fr)}.pj-head{flex-direction:column}
   .tk-row{grid-template-columns:80px minmax(0,1fr)}.tk-n{grid-column:1/-1;text-align:left}.pl-stage{grid-template-columns:96px 26px minmax(0,1fr)}}
-@media (max-width:480px){.kp-row{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:480px){.kp-row,.kp-row.six{grid-template-columns:minmax(0,1fr)}}
 
 /* Motion. Movement means "in progress": only live work (derive.py's `live` flag: today's milestones, jobs still
    reporting, deliveries counting down, one-offs in progress) and the running chip keep moving; waits on people stay

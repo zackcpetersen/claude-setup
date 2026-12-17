@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""Estimate Claude Code spend from local transcripts. Local only, stdlib only."""
+import argparse, json, os, re, sys, glob, datetime, calendar, collections, math
+from zoneinfo import ZoneInfo
+
+# Agent types for --by role and --dashboard-json. A subagent is matched on its name first, then its own
+# agent type, then its task description (from <agent>.meta.json beside its transcript); the first rule whose
+# pattern hits wins, so order matters. The main session is "orchestrator", advisor calls are "advisor".
+ROLE_RULES = [
+    ("reviewer", r"review|adversary|reader"),
+    ("planner", r"planner|planning|^plan$"),
+    ("implementer", r"implement"),
+    ("pr", r"(^|[^a-z0-9])(pr|ship)([^a-z0-9]|$)"),
+    ("upkeep", r"board|status-publish|status-refresh|publisher|standup|handoff|tidy|drafts-check"),
+    ("research", r"^explore$|web-fetch|code-guide|gather|-status|check|look ?up|find|search|fetch|inventory|map|verif|docs|investigat|audit|triage|sizing|(^|[^a-z])dig([^a-z]|$)"),
+]
+ROLE_LABELS = {"orchestrator": "Orchestrator", "advisor": "Advisor", "implementer": "Implementer",
+               "reviewer": "Reviewer", "planner": "Planner", "pr": "PR agent", "upkeep": "Board and status",
+               "research": "Research", "other": "Other"}
+
+ROOT = os.path.join(os.path.expanduser("~"), ".claude", "projects")
+EXAMPLE_PRICES = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "config",
+                              "claude-spend-prices.example.json")
+FIELDS = ("input", "output", "cache_write_5m", "cache_write_1h", "cache_read")
+
+def prices_path():
+    """Your own price file wins (env var, then ~/.claude/config); the repo example is the fallback."""
+    own = os.environ.get("CLAUDE_SPEND_PRICES") or os.path.join(
+        os.path.expanduser("~"), ".claude", "config", "claude-spend-prices.json")
+    return own if os.path.exists(own) else EXAMPLE_PRICES
+
+def load_config(path=None):
+    with open(path or prices_path()) as f:
+        return json.load(f)
+
+def load_prices(path=None):
+    return load_config(path)["models"]
+
+def monthly_limit(arg=None, cfg=None):
+    """--limit, then CLAUDE_SPEND_LIMIT, then "monthly_limit" in the prices file; None when unset."""
+    for v in (arg, os.environ.get("CLAUDE_SPEND_LIMIT"), (cfg or {}).get("monthly_limit")):
+        if v not in (None, ""):
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                continue
+    return None
+
+def plan_anchor(cfg, now=None):
+    """(amount, as_of) from "plan_screen": {"amount": 1234.56, "as_of": "<ISO time>"} in the prices file: the last
+    figure read off the plan screen. None when unset, unreadable, negative, or timed in the future; a time with no
+    zone counts as this machine's."""
+    a = (cfg or {}).get("plan_screen")
+    if not isinstance(a, dict) or isinstance(a.get("amount"), bool):
+        return None
+    try:
+        amount = float(a["amount"])
+        when = datetime.datetime.fromisoformat(str(a["as_of"]).replace("Z", "+00:00"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not math.isfinite(amount) or amount < 0:
+        return None
+    when = when if when.tzinfo else when.astimezone()
+    if when > (now or datetime.datetime.now(datetime.timezone.utc)):
+        return None
+    return amount, when
+
+def price_for(p, prompt_tokens):
+    if p.get("long_prompt") and prompt_tokens > p.get("long_prompt_threshold", 1 << 60):
+        return p["long_prompt"]
+    return p
+
+def cost_parts(prices, model, t):
+    """Dollars per token field, or None if unpriced."""
+    p = prices.get(model)
+    if not p:
+        return None
+    r = price_for(p, t["input"] + t["cache_read"] + t["cache_write_5m"] + t["cache_write_1h"])
+    out = {}
+    for k in FIELDS:
+        if t[k] and r.get(k) is None:
+            return None
+        out[k] = t[k] * r[k] / 1e6 if t[k] else 0.0
+    return out
+
+def cost_of(prices, model, t):
+    """Return dollars, or None if unpriced."""
+    parts = cost_parts(prices, model, t)
+    return None if parts is None else sum(parts.values())
+
+def _match_role(text):
+    text = (text or "").strip().lower()
+    if not text:
+        return None
+    for role, pat in ROLE_RULES:
+        if re.search(pat, text):
+            return role
+    return None
+
+def read_meta(path):
+    try:
+        with open(path) as f:
+            m = json.load(f)
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+def role_of(meta, fname_id="", parent_meta=None):
+    """Agent type of one subagent run, from its meta (name, own agent type, description)."""
+    if meta.get("agentType") == "fork" and parent_meta:
+        return role_of(parent_meta)
+    builtin = meta.get("isBuiltIn", True)
+    own_type = meta.get("agentType") if (not builtin or meta.get("agentType") in ("Explore", "Plan", "web-fetch", "claude-code-guide")) else None
+    if own_type == "Plan":
+        return "planner"
+    for text in (meta.get("name"), own_type, fname_id, meta.get("description")):
+        r = _match_role(text)
+        if r:
+            return r
+    return "other"
+
+def subagent_role(path):
+    """Role for a subagent transcript, from agent-<id>.meta.json beside it (or the name in the file name)."""
+    base = path[:-6]
+    meta = read_meta(base + ".meta.json")
+    fid = re.sub(r"^agent-a", "", os.path.basename(base))
+    fid = re.sub(r"-[0-9a-f]{16}$", "", fid) if re.search(r"-[0-9a-f]{16}$", fid) else ""
+    parent = None
+    if meta.get("agentType") == "fork" and meta.get("parentAgentId"):
+        parent = read_meta(os.path.join(os.path.dirname(path), "agent-" + meta["parentAgentId"] + ".meta.json")) or None
+    return role_of(meta, fid, parent)
+
+def tok(u):
+    cc = u.get("cache_creation") or {}
+    w5 = cc.get("ephemeral_5m_input_tokens") or 0
+    w1 = cc.get("ephemeral_1h_input_tokens") or 0
+    tot = u.get("cache_creation_input_tokens") or 0
+    if tot > w5 + w1:  # no breakdown: treat remainder as 5m
+        w5 += tot - w5 - w1
+    return {"input": u.get("input_tokens") or 0, "output": u.get("output_tokens") or 0,
+            "cache_write_5m": w5, "cache_write_1h": w1, "cache_read": u.get("cache_read_input_tokens") or 0}
+
+def to_local(dt, tz):
+    """Convert to the chosen zone, or to this machine's own zone when tz is None."""
+    return dt.astimezone(tz) if tz else dt.astimezone()
+
+def _usage_in(x):
+    """The first {model, usage} pair inside a parsed reply, searched depth first."""
+    if isinstance(x, dict):
+        if isinstance(x.get("usage"), dict):
+            return x.get("model"), x["usage"]
+        for v in x.values():
+            r = _usage_in(v)
+            if r:
+                return r
+    elif isinstance(x, list):
+        for v in x:
+            r = _usage_in(v)
+            if r:
+                return r
+    return None
+
+def model_call_lines(f):
+    """Lines of a model-calls/*.record file (context compaction calls, which the session transcript never logs),
+    turned into the transcript's line shape. The request carries the model; its reply carries the usage."""
+    model = None
+    for line in f:
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        a = o.get("attachment") if isinstance(o, dict) else None
+        if not isinstance(a, dict) or a.get("type") != "model_call":
+            continue
+        if isinstance(a.get("sent"), dict):
+            model = a["sent"].get("model") or model
+        came = a.get("came")
+        found = _usage_in(came)
+        if found and o.get("timestamp"):
+            req = came.get("requestId") if isinstance(came, dict) else None
+            yield {"timestamp": o["timestamp"], "sessionId": o.get("sessionId"), "requestId": req,
+                   "message": {"id": None, "model": found[0] or model, "usage": found[1]}}
+
+def records(since, until, tz=None, root=ROOT):
+    """Yield dicts: day, ts, model, kind(main|sub|advisor), session, project, tokens, own_cost.
+    Reads session and subagent transcripts (*.jsonl) and the compaction calls in model-calls/*.record."""
+    seen = {}  # (msgid, reqid) -> index into out
+    compact = {}  # requestId (or a unique stand-in) -> compaction call
+    out = []
+    lo = datetime.datetime.combine(since, datetime.time.min, tz).timestamp() - 86400
+    paths = glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)
+    paths += glob.glob(os.path.join(root, "**", "model-calls", "*.record"), recursive=True)
+    for path in paths:
+        try:
+            if os.path.getmtime(path) < lo:
+                continue
+        except OSError:
+            continue
+        rel = os.path.relpath(path, root).split(os.sep)
+        project = rel[0]
+        compaction = path.endswith(".record")
+        is_sub = "subagents" in rel and not compaction
+        fname_session = rel[1][:-6] if len(rel) == 2 else rel[1]
+        file_role = subagent_role(path) if is_sub else None
+        with open(path, errors="replace") as f:
+            for line in (model_call_lines(f) if compaction else f):
+                if not compaction:
+                    if '"usage"' not in line:
+                        continue
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                else:
+                    o = line
+                m = o.get("message")
+                if not isinstance(m, dict) or not isinstance(m.get("usage"), dict):
+                    continue
+                model = m.get("model")
+                if not model or model.startswith("<"):
+                    continue
+                ts = o.get("timestamp")
+                if not ts:
+                    continue
+                dt = to_local(datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")), tz)
+                day = dt.date()
+                if day < since or day > until:
+                    continue
+                u = m["usage"]
+                key = (m.get("id"), o.get("requestId"))
+                kind = "sub" if (is_sub or o.get("isSidechain")) else "main"
+                role = file_role or ("other" if kind == "sub" else "orchestrator")
+                rec = {"day": day, "ts": dt, "model": model, "kind": kind, "role": role,
+                       "run": path if is_sub else None,
+                       "session": o.get("sessionId") or fname_session, "project": project,
+                       "tokens": tok(u), "cost": o.get("costUSD"), "key": key, "adv": []}
+                if compaction:
+                    # Counted after the loop, unless a transcript already logged the same request.
+                    if key[1]:
+                        compact.setdefault(key[1], rec)
+                    else:
+                        compact[object()] = rec
+                    continue
+                for it in u.get("iterations") or []:
+                    if it.get("type") == "advisor_message" and it.get("model"):
+                        rec["adv"].append((it["model"], tok(it)))
+                if key[0] and key[1]:
+                    prev = seen.get(key)
+                    if prev is not None:
+                        # streaming rewrite: keep the final (largest output) copy
+                        if rec["tokens"]["output"] >= out[prev]["tokens"]["output"]:
+                            out[prev] = rec
+                        continue
+                    seen[key] = len(out)
+                out.append(rec)
+    logged = {r["key"][1] for r in out if r["key"][1]}
+    out.extend(r for k, r in compact.items() if k not in logged)
+    return out
+
+def _parts(rec):
+    """(model, role, tokens, own cost) for the call itself and each advisor call inside it."""
+    return [(rec["model"], rec["role"], rec["tokens"], rec["cost"])] + [(m, "advisor", t, None) for m, t in rec["adv"]]
+
+def dashboard(recs, prices, today, limit=None, now=None, anchor=None, tz=None):
+    """Everything the status page's Spend section needs, in one dict. Never includes session ids, project
+    folders, agent names or task descriptions: runs are labeled by role only."""
+    monday = today - datetime.timedelta(days=today.weekday())
+    first = today.replace(day=1)
+    wins = {"today": today, "week": monday, "month": first}
+    def blank():
+        return {"usd": 0.0, "usd_ex_advisor": 0.0, "advisor_usd": 0.0, "by_model": collections.Counter(),
+                "by_role": collections.Counter(), "runs": set(), "run_usd_by_role": collections.Counter(),
+                "runs_by_role": collections.defaultdict(set)}
+    W = {k: blank() for k in wins}
+    days = collections.OrderedDict(((first + datetime.timedelta(days=i)).isoformat(), {"usd": 0.0, "usd_ex_advisor": 0.0})
+                                   for i in range((today - first).days + 1))
+    tok_kinds = {"cache_read": ("cache_read",), "cache_write": ("cache_write_5m", "cache_write_1h"),
+                 "input": ("input",), "output": ("output",)}
+    shares = {k: {"tokens": 0, "usd": 0.0} for k in tok_kinds}
+    runs_today = {}
+    unpriced = collections.Counter()
+    if anchor:
+        anchor = (anchor[0], to_local(anchor[1], tz))  # judge and show it in the dashboard's own zone
+        if (anchor[1].year, anchor[1].month) != (today.year, today.month):
+            anchor = None  # a figure from another month says nothing about this one
+    since_anchor = 0.0
+    for rec in recs:
+        for model, role, t, own in _parts(rec):
+            parts = None if own is not None else cost_parts(prices, model, t)
+            usd = float(own) if own is not None else (None if parts is None else sum(parts.values()))
+            if usd is None:
+                unpriced[model] += sum(t.values())
+                continue
+            for k, start in wins.items():
+                if not (start <= rec["day"] <= today):
+                    continue
+                w = W[k]
+                w["usd"] += usd
+                if role == "advisor":
+                    w["advisor_usd"] += usd
+                else:
+                    w["usd_ex_advisor"] += usd
+                w["by_model"][model] += usd
+                w["by_role"][role] += usd
+                if rec["run"] and role != "advisor":
+                    w["runs"].add(rec["run"])
+                    w["runs_by_role"][role].add(rec["run"])
+                    w["run_usd_by_role"][role] += usd
+            if anchor and role != "advisor" and rec["ts"] > anchor[1] and first <= rec["day"] <= today:
+                since_anchor += usd
+            d = days.get(rec["day"].isoformat())
+            if d is not None:
+                d["usd"] += usd
+                if role != "advisor":
+                    d["usd_ex_advisor"] += usd
+            if first <= rec["day"] <= today:
+                for k, fields in tok_kinds.items():
+                    shares[k]["tokens"] += sum(t[f] for f in fields)
+                    if parts:
+                        shares[k]["usd"] += sum(parts[f] for f in fields)
+            if rec["day"] == today and rec["run"] and role != "advisor":
+                r = runs_today.setdefault(rec["run"], {"role": role, "usd": 0.0, "models": collections.Counter(), "start": rec["ts"]})
+                r["usd"] += usd
+                r["models"][model] += usd
+                r["start"] = min(r["start"], rec["ts"])
+    rnd = lambda x: round(x, 2)
+    def ranked(c):
+        return [{"key": k, "usd": rnd(v)} for k, v in sorted(c.items(), key=lambda kv: -kv[1]) if v > 0]
+    windows = {}
+    for k, w in W.items():
+        windows[k] = {"from": wins[k].isoformat(), "to": today.isoformat(), "usd": rnd(w["usd"]),
+                      "usd_ex_advisor": rnd(w["usd_ex_advisor"]), "advisor_usd": rnd(w["advisor_usd"]),
+                      "by_model": ranked(w["by_model"]), "by_role": ranked(w["by_role"]), "agent_runs": len(w["runs"]),
+                      "avg_run_usd_by_role": [{"key": r, "runs": len(w["runs_by_role"][r]),
+                                               "usd": rnd(w["run_usd_by_role"][r] / len(w["runs_by_role"][r]))}
+                                              for r in sorted(w["runs_by_role"], key=lambda r: -w["run_usd_by_role"][r])]}
+    top = sorted(runs_today.values(), key=lambda r: -r["usd"])[:5]
+    tot_tok = sum(v["tokens"] for v in shares.values()) or 1
+    tot_usd = sum(v["usd"] for v in shares.values()) or 1
+    dim = calendar.monthrange(today.year, today.month)[1]
+    mtd = W["month"]["usd_ex_advisor"]
+    plan_view = anchor[0] + since_anchor if anchor else mtd
+    projected = plan_view / today.day * dim
+    out = {
+        "generated_at": (now or datetime.datetime.now(datetime.timezone.utc)).isoformat(timespec="seconds"),
+        "today": today.isoformat(),
+        "currency": "USD",
+        "role_labels": ROLE_LABELS,
+        "windows": windows,
+        "daily": [{"date": k, "usd": rnd(v["usd"]), "usd_ex_advisor": rnd(v["usd_ex_advisor"])} for k, v in days.items()],
+        "token_shares": {k: {"tokens": v["tokens"], "token_share": round(v["tokens"] / tot_tok, 4),
+                             "usd": rnd(v["usd"]), "usd_share": round(v["usd"] / tot_usd, 4)} for k, v in shares.items()},
+        "top_runs_today": [{"role": r["role"], "label": ROLE_LABELS.get(r["role"], r["role"]) + " run, started "
+                            + r["start"].strftime("%H:%M"), "model": r["models"].most_common(1)[0][0], "usd": rnd(r["usd"])}
+                           for r in top],
+        "agent_runs_today": len(runs_today),
+        "month": {"days_in_month": dim, "day": today.day, "month_to_date_ex_advisor": rnd(mtd),
+                  "plan_anchor": {"amount": rnd(anchor[0]), "as_of": anchor[1].isoformat(timespec="minutes")} if anchor else None,
+                  "since_anchor_ex_advisor": rnd(since_anchor) if anchor else None,
+                  "plan_view": rnd(plan_view),
+                  "projected_ex_advisor": rnd(projected), "limit": limit,
+                  "over_limit": bool(limit) and projected > limit, "basis": "excludes advisor calls, like the plan screen"},
+        "unpriced_models": dict(unpriced),
+    }
+    return out
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Estimate Claude Code spend from local transcripts.")
+    ap.add_argument("--since"); ap.add_argument("--until")
+    ap.add_argument("--by", default="day", choices=["day", "model", "session", "project", "role"])
+    ap.add_argument("--dashboard-json", action="store_true",
+                    help="one JSON blob for a dashboard: today, this week (from Monday) and this month")
+    ap.add_argument("--today", help="treat this date (YYYY-MM-DD) as today, for --dashboard-json tests and look-backs")
+    ap.add_argument("--limit", help="monthly limit in dollars (default: CLAUDE_SPEND_LIMIT, then monthly_limit in the prices file)")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--split", action="store_true", help="also split main vs subagent vs advisor")
+    ap.add_argument("--tz", default=os.environ.get("CLAUDE_SPEND_TZ"),
+                    help="time zone name for day boundaries, e.g. Europe/Paris (default: this machine's zone)")
+    a = ap.parse_args(argv)
+    tz = ZoneInfo(a.tz) if a.tz else None
+    today = (datetime.date.fromisoformat(a.today) if a.today
+             else to_local(datetime.datetime.now(datetime.timezone.utc), tz).date())
+    until = datetime.date.fromisoformat(a.until) if a.until else today
+    since = datetime.date.fromisoformat(a.since) if a.since else until - datetime.timedelta(days=6)
+    cfg = load_config()
+    prices = cfg["models"]
+    if a.dashboard_json:
+        start = min(today.replace(day=1), today - datetime.timedelta(days=today.weekday()))
+        recs = records(start, today, tz, ROOT)
+        print(json.dumps(dashboard(recs, prices, today, monthly_limit(a.limit, cfg), anchor=plan_anchor(cfg), tz=tz), indent=1))
+        return
+    recs = records(since, until, tz, ROOT)
+
+    rows = collections.OrderedDict()
+    unpriced = collections.Counter()
+    used_own = 0
+    def add(label, model, kind, t, own, rec):
+        nonlocal used_own
+        r = rows.setdefault(label, {k: 0 for k in FIELDS} | {"usd": 0.0, "unpriced_tokens": 0, "first": rec["ts"], "model": model})
+        for k in FIELDS: r[k] += t[k]
+        if own is not None:
+            c = float(own); used_own += 1
+        else:
+            c = cost_of(prices, model, t)
+        if c is None:
+            r["unpriced_tokens"] += sum(t.values()); unpriced[model] += sum(t.values())
+        else:
+            r["usd"] += c
+        if rec["ts"] < r["first"]: r["first"] = rec["ts"]
+
+    for rec in recs:
+        parts = [(rec["model"], rec["kind"], rec["tokens"], rec["cost"])]
+        parts += [(m, "advisor", t, None) for m, t in rec["adv"]]
+        for model, kind, t, own in parts:
+            if a.by == "day": lab = str(rec["day"])
+            elif a.by == "role": lab = rec["role"] if kind != "advisor" else "advisor"
+            elif a.by == "model": lab = model
+            elif a.by == "session": lab = rec["session"][:8]
+            else: lab = rec["project"]
+            if a.split: lab = f"{lab} [{kind}]"
+            add(lab, model, kind, t, own, rec)
+
+    keys = sorted(rows) if a.by in ("day",) else sorted(rows, key=lambda k: -rows[k]["usd"])
+    tot = {k: 0 for k in FIELDS} | {"usd": 0.0, "unpriced_tokens": 0}
+    for r in rows.values():
+        for k in tot: tot[k] += r[k]
+    if a.json:
+        print(json.dumps({"since": str(since), "until": str(until), "by": a.by,
+                          "rows": {k: {**{x: rows[k][x] for x in FIELDS}, "usd": round(rows[k]["usd"], 4),
+                                       "unpriced_tokens": rows[k]["unpriced_tokens"]} for k in keys},
+                          "total": {**{x: tot[x] for x in FIELDS}, "usd": round(tot["usd"], 4)},
+                          "unpriced_models": dict(unpriced), "used_transcript_cost_lines": used_own}, indent=1))
+        return
+    def fm(n): return f"{n/1e6:,.2f}M" if n >= 1e5 else f"{n:,}"
+    print(f"{'':22}{'input':>9}{'output':>9}{'cw5m':>9}{'cw1h':>9}{'cread':>10}{'est USD':>11}")
+    for k in keys:
+        r = rows[k]
+        usd = f"{r['usd']:,.2f}" + ("*" if r["unpriced_tokens"] else "")
+        print(f"{k[:21]:22}{fm(r['input']):>9}{fm(r['output']):>9}{fm(r['cache_write_5m']):>9}{fm(r['cache_write_1h']):>9}{fm(r['cache_read']):>10}{usd:>11}")
+    print("-" * 79)
+    print(f"{'TOTAL':22}{fm(tot['input']):>9}{fm(tot['output']):>9}{fm(tot['cache_write_5m']):>9}{fm(tot['cache_write_1h']):>9}{fm(tot['cache_read']):>10}{tot['usd']:>11,.2f}")
+    print(f"\nEstimate from local transcripts on this machine only ({since} to {until}, {a.tz or 'local time'}). "
+          "Excludes sessions on other machines or in the cloud.")
+    print("Deduped on message id + request id. Advisor calls (from usage.iterations) are priced at the advisor model.")
+    if used_own: print(f"{used_own} entries carried their own costUSD and used it.")
+    else: print("No transcript line carried its own cost field; all dollars are computed from the price table.")
+    if unpriced:
+        print("UNPRICED (tokens counted, dollars excluded, rows marked *): " +
+              ", ".join(f"{m} ({n:,} tokens)" for m, n in unpriced.items()))
+
+if __name__ == "__main__":
+    main()

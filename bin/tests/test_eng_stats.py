@@ -412,6 +412,16 @@ class MetricTests(unittest.TestCase):
         self.assertIsNotNone(wk["ttm_h"][-2])
         self.assertIsNone(wk["ttfr_h"][-1])
         self.assertEqual(wk["merged"][:10], [0] * 10)
+        self.assertEqual(wk["opened"][-1], 3)
+        self.assertEqual(wk["opened"][-2], 3)
+
+    def test_open_flag_and_opened_in_window(self):
+        rows = [row("acme/billing#1", created="2026-01-12T08:00:00Z"),
+                row("acme/billing#2", created="2026-01-12T08:00:00Z", merged="2026-01-13T08:00:00Z"),
+                row("acme/billing#3", author="ana", created="2026-01-12T08:00:00Z")]
+        prs = [S.Pr(r, set()) for r in rows]
+        self.assertEqual([p.open for p in prs], [True, False, True])
+        self.assertEqual(self.win(rows)["opened"], 2)
 
     def test_business_hours_clock_over_a_weekend(self):
         conf = S.settings({"tz": "America/Los_Angeles", "stats": {"business_hours_clock": True}})
@@ -431,6 +441,19 @@ class ReportTests(Base):
         rows.append(node(9, author="deps", author_type="Bot", merged="2026-01-12T10:00:00Z"))
         self.handler = lambda q, after: page(rows)
         self.cfg["stats"]["team_members"] = ["sam", "ana", "lee"]
+
+    def test_open_now_counts_open_prs_by_the_group(self):
+        self.seed()
+        rows = self.handler(None, None)["data"]
+        more = [node(20, author="sam"), node(21, author="sam"), node(22, author="ana"), node(23, author="deps", author_type="Bot")]
+        nodes = rows["search"]["nodes"] if "search" in rows else None
+        self.assertIsNotNone(nodes)
+        self.handler = lambda q, after: page(list(nodes) + more)
+        self.cmd("run", "--since", "30d")
+        g = self.stats()["groups"]
+        self.assertEqual(g["me"]["open_now"], 2)
+        self.assertEqual(g["team"]["open_now"], 3)  # the bot's open PR never counts
+        self.assertEqual(g["me"]["windows"]["30"]["opened"], 3)
 
     def test_no_login_leaves_out_me(self):
         self.seed()
