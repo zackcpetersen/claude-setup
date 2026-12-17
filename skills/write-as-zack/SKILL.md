@@ -98,6 +98,10 @@ These stand on their own. They are the complete rule set when no live page or co
 - "Make it more enthusiastic" does NOT mean superlatives or exclamation marks. Enthusiasm in Zack's voice = momentum and earned encouragement ("This one's been a long time coming - it's live."), not "Excited to see this land, huge step forward!"
 - "Just dash something off quickly" still gets the voice. Default is short; only the named exceptions get longer.
 
+## Before drafting a question to someone
+
+A draft that asks another person something is made only after the session checked every source it can read (the thread, the PR, the ticket, docs, logs, a database). Show the user, next to the draft and never inside it: `Checked: <sources>. Not answered because: <reason>.` When a source answers the question, use the answer and make no draft.
+
 ## Self-check before saving a draft
 
 1. Word count within the limit for its kind? If over, cut reasons and background first.
@@ -105,6 +109,7 @@ These stand on their own. They are the complete rule set when no live page or co
 3. Any banned pattern, "honestly", "genuinely" or hype? Fix it.
 4. Pronouns: "I" for the author's own work, "we" only for a real team effort, never for the author plus the AI.
 5. Any em-dash (U+2014) or en-dash (U+2013)? Replace it with "-".
+6. Does it ask someone a question? The `Checked: ... Not answered because: ...` line is shown to the user with it.
 
 ## Messages by situation
 

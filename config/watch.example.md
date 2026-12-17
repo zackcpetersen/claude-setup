@@ -19,5 +19,7 @@
 - Slack poll quiet: <ack, bot, fyi> <!-- optional; messages the cheap model tags with these hints go to slack-poll-digest.jsonl instead of waking the session. Default (line absent or placeholder): none. DMs and direct mentions always wake -->
 - Slack poll state file: ~/.claude/slack-poll.json <!-- cursor and seen list, written by the script; events land in slack-poll-events/, the triage log in slack-poll-triage.jsonl and held group DM messages in slack-poll-held.jsonl next to it -->
 - Dagster: https://<org>.dagster.cloud/<deployment>/graphql, env file ~/path/to/.env, token var DAGSTER_CLOUD_API_TOKEN <!-- optional; fill in <org> and <deployment> or delete this line; wait-for reads the token itself and never prints it -->
+- Merge standing yes: off <!-- on: merge your own PR without asking once a human (not a bot) approved its current head and every required check is green, unless the PR is risky (next line). The approval is this config line, so it survives /clear. off: every merge needs your yes in the session -->
+- Risk signal: label risky, template "Risk: High" <!-- how a PR shows it is risky: a label name and/or the PR-template risk line to match. A PR with the label or line is always asked. A PR in a repo with neither gets the plan's `Risk:` line; no line at all means ask. Risky means prod data, access rules, a customer-facing flow or a repo-wide change -->
 - Deploy rules: <!-- one line per repo: `workflow <name> on <branch>`, `release-tag`, or `branch <name>` -->
   - <owner/repo>: workflow <deploy> on <main>

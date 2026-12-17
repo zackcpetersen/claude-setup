@@ -28,6 +28,8 @@ Read only the file for the mode being run.
 
 Read `~/.claude/config/board.md` (its `### Work board` section); on older installs the same section is in `~/.claude/CLAUDE.md`. It holds every machine-specific value (the list and formats are in claude-setup's `config/board.example.md`); access checks live in `~/.claude/auth-checks.json` (the `daily-auth` skill). A missing Token savers line means its default. Nothing in this skill names a company, person, channel, ticket or path.
 
+Its optional `#### Standing yeses` lines (`Ship-it standing yes`, `Plan auto-start`, `Decided by default digest`) turn on the standing yeses below; each is off when missing, and the skill then asks exactly as before. The merge standing yes lives in watch config (the `watch` skill).
+
 If the section or the Notion page line is missing, stop with: "Add ~/.claude/config/board.md (copy config/board.example.md from claude-setup) and set the board page."
 
 The watch steps below (the Slack poll and `wait-for pr`) run only when `~/.claude/config/watch.md` exists (or, on older installs, a `### Watches` section in `~/.claude/CLAUDE.md`); without it, skip them. The Slack poll (`~/bin/wait-for slack`, see the `watch` skill) runs only when that section says `Slack poll: on`. Start it at rollover and again whenever the session resumes after `/clear`, if it is not already running.
@@ -44,6 +46,8 @@ The main session never reads `dispatch-prompts.md` or `page-template.md`. Each a
     ...
 
 `<skill_dir>` is `~/.claude/skills/board` (or a worktree copy, to test). Pass `model` and `subagent_type` as the section heading says (a gatherer's model comes from config). Give every key in that section's "needs" list below; the agent stops with BLOCKED naming any needed key that is missing, rather than guessing. Gatherer reports go as `report_files` (paths), never pasted; the main session never reads a report file (a one-shot reader returns one section when needed). Registry rows and outreach threads come from the Session state block, pasted; other scratchpad values (drafts today) are read by the agent from `scratchpad_url`.
+
+Report shape for every agent the board dispatches, including one-off research agents with no section here (put this line in their prompt): no open "calls for the user" list. Each open point ends in one of two sections: `Decided by default` (`<what>. Why: <reason>.`, two plain sentences, for any point with a reversible recommended option) or `Blocked: no reversible default` (`<question> | options | category`, only for points on the still-the-user's list or with no option to recommend).
 
 Needs, per section:
 - every gatherer: report_mode, trial, plus:
@@ -69,7 +73,7 @@ Placeholder sources (board config means `~/.claude/config/board.md`, or on older
 | `master_session_name` | this session's name from `ListAgents` |
 | `since_date` | the previous row's Date, else 7 days ago |
 | `today` | local `date +%F` |
-| `approved_files` | the user's ship-it turn |
+| `approved_files` | the user's ship-it turn, or under `Ship-it standing yes: on` the files the clean review covered (start.md step 7) |
 | `registry_rows`, `outreach_threads` | the Session state block, pasted (`none` on the first run); after `/clear`, `see scratchpad`. When the outreach list is cut short, say so: the agent reads the rest from `scratchpad_url` |
 | `report_mode`, `trial`, `tracker_gather`, `closeout_check` | config `Gatherer reports` (default `files`), `yes` only for a trial shadow, `Tracker gather` (`delta`), `Tracker close-out check` (`friday`) |
 | peer answers | the Session state block or the previous scratchpad |
@@ -93,7 +97,7 @@ Placeholder sources (board config means `~/.claude/config/board.md`, or on older
 
 Every landed fact is written once to the event log, and the board and the status page are rebuilt from it at checkpoints.
 
-- Append: `~/bin/board-event add <kind> <key> "<one plain line>" [--link URL] [--field k=v]`, the moment a fact lands: a `wait-for` event, a registry stage change, a decision or approval, an answered ask, a reply that clears or adds a wait, a draft made or sent, a long-job count. `<key>` is the ticket key or project short name. Kinds: `merged`, `deployed`, `run-started`, `run-finished`, `failed`, `job-progress` (`--field job=<label> --field done=N --field total=N`), `job-done`, `decision`, `draft-created`, `draft-sent`, `waiting-on`, `needs-you`, `cleared`, `goal-tick`, `note`. The same event twice (today or yesterday) prints `exists <id>` and writes nothing; for a fact that may be re-reported later, pass a stable `--dedupe <run or thread id>`.
+- Append: `~/bin/board-event add <kind> <key> "<one plain line>" [--link URL] [--field k=v]`, the moment a fact lands: a `wait-for` event, a registry stage change, a decision or approval, an answered ask, a reply that clears or adds a wait, a draft made or sent, a long-job count. `<key>` is the ticket key or project short name. Kinds: `merged`, `deployed`, `run-started`, `run-finished`, `failed`, `job-progress` (`--field job=<label> --field done=N --field total=N`), `job-done`, `decision`, `draft-created`, `draft-sent`, `waiting-on`, `needs-you`, `cleared`, `goal-tick`, `decided-default` (a choice made without asking, see Decided by default), `note`. The same event twice (today or yesterday) prints `exists <id>` and writes nothing; for a fact that may be re-reported later, pass a stable `--dedupe <run or thread id>`.
 - Sub-agents append the same way, with `--by <agent name>`.
 - `add` prints a second line `URGENT <id> ...` for `failed` and `needs-you` (or `--urgent`): run a checkpoint now.
 - Read: `~/bin/board-event since <id>` or `today` (`--json` for raw lines).
@@ -154,19 +158,40 @@ When `~/.claude/project-status/config.json` exists (the `project-status` skill),
 
 ## Open questions (grouped interviews)
 
-Questions for the user that surface mid-work (a seeding agent unsure of an owner, a conflicting fact, a choice between two shapes, a stale credential) are never left inside a long report or dropped. They queue and get asked in batches.
+Questions for the user that surface mid-work (a seeding agent unsure of an owner, a conflicting fact, a choice between two shapes, a stale credential) are never left inside a long report or dropped. Most are not asked at all: they are checked or applied. The rest queue and get asked in batches.
 
-- Gate first. A question reaches the queue only when all three hold: (1) no source the session can read answers it (Slack, GitHub, the tracker, Dagster, files, a database); (2) no memory rule, Decisions row or earlier answer in this session settles it; (3) it is the user's call: a send to a person, a merge, a prod run or re-run, money, scope, a timeline, or anything outward-facing or hard to undo. Anything that fails a check is checked or applied, then reported in one line ("both review asks went out, 11:06 and 13:00"). "Interview me" and "anything pending?" mean ask what passes the gate, not everything pending.
-- Queue: every open question goes to the scratchpad's `## Open questions for the user (not yet asked)` as one line: `- <project or ticket>: <question> | options: <a> / <b> | recommended: <x> | source: <agent or sync, HH:MMZ>`. Agent reports are scanned for them on arrival ("unsure", "left out", "conflict", "may be stale", "needs a decision").
+- Apply rule, checked first. When the session can mark one option Recommended, the choice is reversible, and it is not on the still-the-user's list below, the session applies the recommended option, logs it as Decided by default (next section) and does not ask. "I would like the user to see this" is what the digest is for, not a reason to ask.
+- Still the user's (always asked): a send to a person, a prod run or re-run, money, scope, a timeline, anything outward-facing or hard to undo, and any merge or ship-it the standing yeses do not cover (config `#### Standing yeses` and the watch skill's `Merge standing yes`).
+- Gate for the rest. A question reaches the queue only when all three hold: (1) no source the session can read answers it (Slack, GitHub, the tracker, Dagster, files, a database); (2) no memory rule, Decisions row or earlier answer in this session settles it; (3) it is on the still-the-user's list, or no option can be marked Recommended. Anything that fails a check is checked or applied, then reported in one line ("both review asks went out, 11:06 and 13:00"). "Interview me" and "anything pending?" mean ask what passes the gate, not everything pending.
+- Queue: every open question goes to the scratchpad's `## Open questions for the user (not yet asked)` as one line: `- <project or ticket>: <question> | category: <ask-log category> | options: <a> / <b> | recommended: <x> | source: <agent or sync, HH:MMZ>`. Agent reports are scanned on arrival: `Blocked: no reversible default` lines queue here; `Decided by default` lines go to the digest; any older-style "unsure", "left out", "conflict", "may be stale" or "needs a decision" line goes through the apply rule first.
 - Ask with `AskUserQuestion`, up to four questions per call, each with the recommended option first and marked `(Recommended)`, grouped by project. Ask when any of these is true: the queue holds 3 or more; a queued question blocks work the user is waiting on (ask that one now, with whatever else is queued); the user turns to the board (a sync, a status ask, a "what's next"); or the oldest queued question is older than 60 minutes. Never ask one question at a time outside those moments, and never ask the same question twice. A call with a single question is allowed only when it blocks work the user is waiting on right now.
+- Log each ask the same turn the answer comes back, one command per question: `~/bin/ask-log add --category <c> --question "<q>" --recommended "<r>" --chosen "<what the user picked>" [--key <ticket or project>]`. Categories are a fixed list (`~/bin/ask-log categories`); pick the closest, `other` only when none fits. The weekly tidy reads the log to propose new standing yeses. When the script is missing or exits 1, say so in one line and go on.
 - Record each answer the same turn: a Decisions row on the project page (date, decision, why), a Needs-you or TODO line if it creates work, and remove the line from the queue. An answer of "later" moves the line to Deferred with the date.
 - Questions the user has already answered in chat count as answered: check the conversation and the Decisions tables before queuing.
+
+## Decided by default
+
+Every choice the session or an agent made on its own (the apply rule, a should-fix finding taken, a standing-yes ship-it, merge or plan start) is logged and shown, so the user can overrule it without being asked first.
+
+- Each entry is two plain sentences, written so a smart non-expert gets it: `<key>: <what was decided>. Why: <the reason>.` with a link when there is one. Example: `billing-export: Kept the old file name. Why: the partner's import job looks for that exact name.`
+- The moment it happens: `~/bin/board-event add decided-default <key> "<the entry>"` and one chat line starting `Decided by default:`.
+- With `Decided by default digest: on`, the next checkpoint writes the entries under `## Decided by default` on today's row (writer.md). The section has one seen-mark for the whole batch, never one per entry. The user ticks it whenever they like; nothing waits on it. Unseen entries carry to the next day at rollover.
+- To overrule one, the user says so in chat or edits the line; the session undoes it (it was reversible by definition) and records the answer as a Decision.
+
+## Done and close-out
+
+Shipping is not the finish line; the tail is part of the work.
+- Every plan lists its full tail as numbered steps (review comments, prod check, consumer confirmation, docs) and its expected follow-ups, each marked included or cut with the reason (the planner prompt requires it).
+- Should-fix review findings land in the same PR. The one exception is a finding that collides with another open PR; it goes to that PR or gets a deferral.
+- A deferral is never silent: it gets a ticket and a date on the spot (in a no-ticket repo, a Loose ends item or a plan-file line with a date), and a `decided-default` event saying so.
+- Every finish (a stream reaching done, `/pr` finishing, a wrap) reports one close-out line: `Done <n> of <m>. Carried over: <item>, <ticket or Loose ends>, <date>` (or `Carried over: none`). The counts are the plan's numbered steps including the tail.
 
 ## Keeping facts current
 
 The board's notes (scratchpad, memory, the user's own tracker comments) are snapshots. Other people's work keeps moving between syncs.
 
 - A draft or page line that states a fact about someone else's work (their PR merged, a blocker still open, a report still failing) must be checked against the primary source on the same day: the GitHub report's "Epic PRs by others" section, `gh pr view`, or the Slack thread. If it cannot be checked, write it as a question to that person or mark it `as of <date>`.
+- A draft that asks another person a question lists, for the user and outside the draft text, what was checked first and why that source could not answer: `Checked: <sources>. Not answered because: <reason>.` The question is drafted only when the line exists and the reason holds; otherwise the session answers it from the source and drops the draft.
 - When a sync proves a note wrong, the correction goes to "Memory corrections to apply" and, for tracker comments, to Needs you as a one-line refresh for the user to approve.
 
 ## Notion write rules
@@ -195,4 +220,8 @@ Pass `model` on every dispatch. Planner, implementer, reviewer, pr agent: opus. 
 | Treating a shipped or merged item as finished while the consumer has not confirmed | Put it in `## Delivered, not confirmed` with a confirm-by date; it leaves only on the consumer's confirmation or a recorded nudge after 5 business days; at rollover, an overdue line is checked at its source and asked, never carried silently |
 | Carrying a late ask or nudge into today's Needs you without looking | Lines due today or late that name a source go through source-check first; answered ones are dropped |
 | Leaving a sub-agent's "unsure" or "left out" items inside its report, or asking the user one question at a time as each one appears | Queue them in the scratchpad and ask in one grouped `AskUserQuestion` at the next trigger (3+ queued, blocking, the user turns to the board, or 60 minutes) |
+| Asking a reversible question that has a recommended option | Apply it, log a `decided-default` event and one chat line; the digest shows it and the user's one tick marks the batch seen |
+| Asking a question and not logging it | `~/bin/ask-log add` the same turn the answer comes back, with a category from the fixed list |
+| Reporting a finish without the tail, or deferring a finding with no ticket or date | Close-out line `Done n of m. Carried over: ...`; every deferral gets a ticket (or Loose ends item) and a date on the spot |
+| Drafting a question to someone that a source could answer | List `Checked: ... Not answered because: ...` first; when a source answers it, no draft |
 | Asking "did that draft go out?", "delete this draft?" or "merge the PR you said to ship?" | Each fails the gate: Slack says whether it went out, a rule covers the draft, and the ship-it already covers the merge. Check or apply, then report in one line |

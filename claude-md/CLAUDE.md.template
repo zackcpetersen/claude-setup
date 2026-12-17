@@ -31,7 +31,7 @@
 - Answer a direct question first, before continuing work. For 'where is this session', give the project dir, worktree path and session id.
 - Interview me: whenever you have a batch of open questions (planning, missing details, decisions), ask them with the AskUserQuestion tool, up to 4 at a time, recommended option first and marked (Recommended). Do not bury questions in a prose list. Every question goes through AskUserQuestion, even a single yes/no.
 - Question gate: before asking, check (1) can a source answer it (Slack, GitHub, the tracker, Dagster, files, a database), (2) does a rule, a recorded decision or an earlier answer settle it, (3) is it mine to decide (a send, a merge, a prod run, money, scope, timeline, anything hard to undo). Ask only when all three pass. Otherwise check or apply, and report in one line. "Interview me" means ask what passes the gate, not everything pending.
-- Standing default: for reversible choices inside a ticket's own work (design options, test approach, fix-or-defer a review finding, wording), take the recommended option, list it under "Decided by default" in the plan or PR, and keep going. A ticket gets at most two asks: plan approval and ship it. Sends to people, merges, prod runs, money, scope, timeline and anything hard to undo still come to me.
+- Standing default: for reversible choices inside a ticket's own work (design options, test approach, fix-or-defer a review finding, wording), take the recommended option, list it under "Decided by default" in the plan or PR, and keep going. A ticket gets at most two asks: plan approval and ship it. Sends to people, merges, prod runs, money, scope, timeline and anything hard to undo still come to me, except what a standing yes in config covers (board config `#### Standing yeses`, watch config `Merge standing yes`; all off by default).
 
 ## Review comments (GitHub reviews, PR replies, anything an agent posts on a PR)
 - PR review comments and replies follow the `reviewing-prs` skill. Every post needs my per-item approval.
@@ -59,7 +59,7 @@
 - Commit message format: `type: description` <!-- FILL IN: e.g. `[TICKET] type: description` if your team prefixes commits with the ticket key -->
 - No-ticket repos: <repo folder names, comma separated> <!-- FILL IN: repos whose work is never ticketed. There, commits follow the repo's own style (read `git log --oneline -20`, for example `type(scope): description`), branches, worktrees and plan files use a short name, and no tracker lookup happens. Leave empty if every repo is ticketed. -->
 - do not include the claude signature in any commits
-- do not commit files until I have approved them
+- do not commit files until I have approved them (or the board config's `Ship-it standing yes: on` covers it)
 - do not include the claude code signature anywhere
 - NEVER commit .gitignore or lock file (poetry.lock, package-lock.json, Gemfile.lock, etc.) changes unless explicitly asked
 - Only tag work with a ticket the user named or one that clearly matches. Never reuse an unrelated key; ask or create a new ticket. In a no-ticket repo, never add a ticket key anywhere (branch, commit, PR title, repo text).

@@ -112,6 +112,12 @@ class BoardEventTests(unittest.TestCase):
                          {"done": 134000, "neg": -3, "ok": True, "off": False, "eta": "2026-12-01", "who": "a=b", "zip": "0042"})
         self.assertEqual(B.next_id(NOON, "20261120T183012Z-9999"), "20261120T183013Z-0001")  # counter full
 
+    def test_decided_default_kind_is_not_urgent(self):
+        code, out, _ = self.run_cli("add", "decided-default", "k", "Took the retry fix: same as the old job")
+        self.assertEqual(code, 0)
+        self.assertNotIn("URGENT", out)
+        self.assertEqual(self.lines()[-1]["kind"], "decided-default")
+
     def test_reraised_wait_after_clear_is_written(self):
         link = "https://example.invalid/thread/1"
         wait = self.add("waiting-on", "k", "Waiting on the export file", "--link", link)

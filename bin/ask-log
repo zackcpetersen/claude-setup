@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""ask-log: one line per question the session asked the user, so the weekly tidy can spot categories that
+are always answered with the recommended option and propose a standing default for them.
+
+  ask-log add --category <c> --question "<q>" --recommended "<r>" --chosen "<x>" [--key <ticket or project>]
+  ask-log decide --category <c> --status adopted|declined [--note "<why>"]
+  ask-log report [--streak 3] [--json]
+
+The log is ~/.claude/ask-log.jsonl (or ASK_LOG). Exit 0 ok, 1 not logged, 2 usage error.
+See skills/board/SKILL.md (Open questions) and skills/tidy/SKILL.md (weekly)."""
+
+import argparse
+import fcntl
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+# A fixed list, so the same kind of question always lands in the same bucket and can form a streak.
+CATEGORIES = {
+    "design-choice": "how to build something inside approved work",
+    "test-approach": "what or how to test",
+    "review-finding": "fix, defer or dismiss a review finding",
+    "wording": "wording of a doc, PR text or draft",
+    "plan-approval": "approve, revise or park a plan",
+    "ship-it": "commit, push and open the PR",
+    "merge": "merge a PR",
+    "watch": "start or skip a wait",
+    "cleanup": "remove, archive or keep leftovers",
+    "nudge": "draft a nudge or follow-up",
+    "draft-send": "send a draft to a person",
+    "access": "logins, permissions, allow rules",
+    "prod-run": "a production run, re-run or data fix",
+    "scope": "add, cut or move work",
+    "timeline": "dates and deadlines",
+    "money": "spend or cost",
+    "other": "anything else",
+}
+# Still the user's call whatever the streak: never proposed as a standing default.
+USER_ONLY = {"draft-send", "prod-run", "scope", "timeline", "money", "access", "other"}
+TEXT_MAX = 300
+
+
+class Invalid(Exception):
+    """A usage or validation error: exit 2."""
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def log_path():
+    return Path(os.environ.get("ASK_LOG") or Path.home() / ".claude" / "ask-log.jsonl")
+
+
+def one_line(name, value, required=True):
+    value = (value or "").strip()
+    if required and not value:
+        raise Invalid(f"--{name} must not be empty")
+    if "\n" in value or "\r" in value:
+        raise Invalid(f"--{name} must be one line")
+    if len(value) > TEXT_MAX:
+        raise Invalid(f"--{name} is over {TEXT_MAX} characters")
+    return value
+
+
+def check_category(value):
+    if value not in CATEGORIES:
+        raise Invalid(f"unknown category {value!r}; one of: {', '.join(CATEGORIES)}")
+    return value
+
+
+def same_answer(chosen, recommended):
+    c = chosen.strip().lower().removesuffix("(recommended)").strip()
+    return c == "recommended" or c == recommended.strip().lower().removesuffix("(recommended)").strip()
+
+
+def append(entry):
+    path = log_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print(f"warning: not logged: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def add(args):
+    now = utcnow()
+    recommended = one_line("recommended", args.recommended)
+    chosen = one_line("chosen", args.chosen)
+    entry = {
+        "v": 1, "type": "ask", "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "date": now.astimezone().date().isoformat(),
+        "category": check_category(args.category), "key": one_line("key", args.key, required=False),
+        "question": one_line("question", args.question), "recommended": recommended, "chosen": chosen,
+        "outcome": "recommended" if same_answer(chosen, recommended) else "other",
+    }
+    code = append(entry)
+    if code == 0:
+        print(f"logged {entry['category']} {entry['outcome']}")
+    return code
+
+
+def decide(args):
+    now = utcnow()
+    entry = {"v": 1, "type": "decision", "ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "date": now.astimezone().date().isoformat(), "category": check_category(args.category),
+             "status": args.status, "note": one_line("note", args.note, required=False)}
+    code = append(entry)
+    if code == 0:
+        print(f"recorded {entry['category']} {entry['status']}")
+    return code
+
+
+def read_entries():
+    path = log_path()
+    out = []
+    for raw in (path.read_text() if path.exists() else "").splitlines():
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            if raw.strip():
+                print("warning: skipped a line that does not parse", file=sys.stderr)
+            continue
+        if isinstance(entry, dict) and entry.get("category") in CATEGORIES:
+            out.append(entry)
+    return out
+
+
+def summarize(entries, streak):
+    """Per category: counts, the trailing run of recommended answers since the last decision, and a verdict."""
+    rows = {}
+    for e in entries:
+        r = rows.setdefault(e["category"], {"category": e["category"], "asks": 0, "recommended": 0, "run": 0,
+                                            "status": None, "last_question": "", "last_date": ""})
+        if e.get("type") == "decision":
+            r["status"], r["run"] = e.get("status"), 0  # a decision starts the count again
+            continue
+        r["asks"] += 1
+        r["last_question"], r["last_date"] = e.get("question", ""), e.get("date", "")
+        if e.get("outcome") == "recommended":
+            r["recommended"] += 1
+            r["run"] += 1
+        else:
+            r["run"] = 0  # any other answer breaks the run
+    for r in rows.values():
+        if r["category"] in USER_ONLY:
+            r["verdict"] = "keep-asking"
+        elif r["status"] == "adopted":
+            r["verdict"] = "adopted"
+        elif r["run"] >= streak:
+            r["verdict"] = "propose"
+        else:
+            r["verdict"] = "watch"
+    order = {"propose": 0, "watch": 1, "adopted": 2, "keep-asking": 3}
+    return sorted(rows.values(), key=lambda r: (order[r["verdict"]], -r["run"], r["category"]))
+
+
+def report(args):
+    if args.streak < 1:
+        raise Invalid("--streak must be 1 or more")
+    rows = summarize(read_entries(), args.streak)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return 0
+    if not rows:
+        print("no asks logged")
+        return 0
+    for r in rows:
+        line = f"{r['verdict'].upper()} {r['category']}: {r['run']} recommended in a row, {r['recommended']} of {r['asks']} overall"
+        if r["verdict"] == "propose":
+            line += f' (last {r["last_date"]}: "{r["last_question"]}")'
+        print(line)
+    return 0
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="ask-log", description="Log asked questions and find standing-default candidates.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add", help="log one asked and answered question")
+    for name in ("category", "question", "recommended", "chosen"):
+        a.add_argument(f"--{name}", required=True)
+    a.add_argument("--key")
+    d = sub.add_parser("decide", help="record that a category's standing default was adopted or declined")
+    d.add_argument("--category", required=True)
+    d.add_argument("--status", required=True, choices=("adopted", "declined"))
+    d.add_argument("--note")
+    r = sub.add_parser("report", help="per category: streaks and proposals")
+    r.add_argument("--streak", type=int, default=3)
+    r.add_argument("--json", action="store_true")
+    sub.add_parser("categories", help="list the categories")
+    for sp, func in ((a, add), (d, decide), (r, report)):
+        sp.set_defaults(func=func)
+    sub.choices["categories"].set_defaults(func=lambda _a: print("\n".join(
+        f"{k}: {v}{' (always asked)' if k in USER_ONLY else ''}" for k, v in CATEGORIES.items())) or 0)
+    return p
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except Invalid as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

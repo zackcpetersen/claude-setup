@@ -40,6 +40,7 @@ Based on the ticket requirements:
 5. List the repo rules that apply (the `self-review` Repo rules check: CLAUDE.md, AGENTS.md, matching repo skills, header and never/only comments of each file the plan touches) and say how the plan follows each.
 6. Every fact the plan relies on cites a file:line in the checkout being planned. Search only that checkout.
 7. Slice the work into PRs of 500 changed lines or fewer (generated files excluded), or say why not.
+8. Define done. A `## Steps` section numbers every step to the real finish, tail included: review comments, prod check, consumer confirmation, docs. A `## Expected follow-ups` section lists what usually follows this kind of change, each `included` (it is a step) or `cut: <reason>`. A `Risk: low|high - <reason>` line (high for prod data, access rules, a customer-facing flow or a repo-wide change; the watch skill's merge standing yes reads it when the repo has no risk label or template line). An `Auto-start: yes|no - <reason>` line (yes only when 3 PRs or fewer, reversible, inside an already approved project, no change to scope or dates).
 
 ### Step 3: Define Test Strategy
 
@@ -57,13 +58,13 @@ Only reference skills that are relevant to the specific ticket - not every ticke
 ### Step 3b: Decisions
 
 The plan file has three sections the session keeps current:
-- `## Decided by default`: reversible choices taken with the recommended option, one line each, for the user to overrule.
-- `## Open questions`: only questions that pass the question gate in CLAUDE.md (sends, merges, prod runs, money, scope, timeline, anything hard to undo). All of them are asked in the one plan-approval ask.
+- `## Decided by default`: every choice with a reversible recommended option is taken, not asked. One entry each, two plain sentences a non-expert follows: `<what was decided>. Why: <the reason>.`
+- `## Blocked: no reversible default`: only points still the user's call (sends, prod runs, money, scope, timeline, anything hard to undo, and merges or ship-its no standing yes covers) or with no option to recommend, each `<question> | options | recommended if any`. All of them are asked in the one plan-approval ask. Empty is the normal case.
 - `## Decisions`: answers the user gives later. The session writes them here; agents working from the plan re-read this section before they report.
 
 ### Step 4: Self-review, then Exit Plan Mode
 
-Run `/self-review` on the plan first (CLAUDE.md's Plan Review rule) and fold in its findings. Then use `ExitPlanMode` to present the plan for user approval.
+Run `/self-review` on the plan first (CLAUDE.md's Plan Review rule) and fold in its findings. Then use `ExitPlanMode` to present the plan for user approval, unless the board's plan auto-start applies (board skill start.md step 4).
 
 ## Error Handling
 

@@ -66,7 +66,7 @@ Use GitHub CLI to create pull requests:
    ```bash
    gh pr create --title "<same format as the commit message>" --body "[filled template content]"
    ```
-4. Skip this step when `/pr` runs as a dispatched agent: the main session sets the wait in the ship-it ask (board `start` step 7). Otherwise, if `~/bin/wait-for` exists, ask the user one line right after the PR opens: "Watch #<n>? (a) merge when green and approved (b) just tell me (c) no". On (a) or (b), start `~/bin/wait-for pr <owner/repo> <n>` in the background (Bash `run_in_background`), adding `--sha <full head sha>` on (a), and follow the `watch` skill for its events. When the user asked for a prod verification, note it so the main session starts `~/bin/wait-for deploy <owner/repo> <merge sha>` after the merge (the session's own merge on `READY`, or a `MERGED` event). `/pr` itself never merges; merges happen only through the `watch` skill with the user's per-PR approval.
+4. Skip this step when `/pr` runs as a dispatched agent: the main session sets the wait in the ship-it ask (board `start` step 7). Otherwise, if `~/bin/wait-for` exists and the watch config says `Merge standing yes: on`, start `~/bin/wait-for pr <owner/repo> <n> --sha <full head sha>` in the background without asking and say so in one line (the watch skill's Standing merge check decides at READY). Otherwise, if `~/bin/wait-for` exists, ask the user one line right after the PR opens: "Watch #<n>? (a) merge when green and approved (b) just tell me (c) no". On (a) or (b), start `~/bin/wait-for pr <owner/repo> <n>` in the background (Bash `run_in_background`), adding `--sha <full head sha>` on (a), and follow the `watch` skill for its events. When the user asked for a prod verification, note it so the main session starts `~/bin/wait-for deploy <owner/repo> <merge sha>` after the merge (the session's own merge on `READY`, or a `MERGED` event). `/pr` itself never merges; merges happen only through the `watch` skill, with the user's per-PR approval or its Standing merge check.
 
 **Note:** Always use the current template structure from `.github/pull_request_template.md` as the source of truth.
 
@@ -123,13 +123,13 @@ The self review applies only to the pass that dispatched it. Every later cycle t
 Build one combined list: CI failures grouped by root cause, plus the self review findings. Mark each item either "CI: must fix" or "review: recommend fix / dismiss". Fold in every review-bot comment on the PR (code review bots, risk checks, lint bots) as a finding. Each gets a fix or a drafted one-line reply before review is requested.
 
 - **Empty list** → report "CI green, self review clean" and stop the loop.
-- **Non-empty list** → invoke `/babysit-pr` using the input contract in its "Inputs (optional)" section: pass the target PR number, the findings list, and the current CI state. `/babysit-pr` is the single fix actor. It presents the combined list once, gets one approval covering edits, commit, and push, applies everything, and pushes once via `/pr` (which takes the fix-push path in 4a). Then resume 4c, CI-only. When the run of /pr itself is on record as the user's go (a direct /pr request or a board ship-it), CI fixes and findings marked "recommend fix" are pre-approved: pass them to /babysit-pr as pre-approved items and list them in the report under "Decided by default". Dismissing a high finding, a reply posted to GitHub, and anything outside the PR's scope still go to the user in one list.
+- **Non-empty list** → invoke `/babysit-pr` using the input contract in its "Inputs (optional)" section: pass the target PR number, the findings list, and the current CI state. `/babysit-pr` is the single fix actor. It presents the combined list once, gets one approval covering edits, commit, and push, applies everything, and pushes once via `/pr` (which takes the fix-push path in 4a). Then resume 4c, CI-only. When the run of /pr itself is on record as the user's go (a direct /pr request, a board ship-it, or the ship-it standing yes), CI fixes and findings marked "recommend fix" are pre-approved: pass them to /babysit-pr as pre-approved items and list them in the report under "Decided by default" (`<what>. Why: <reason>.`). Should-fix findings land in this PR. A finding is deferred only when it collides with another open PR or is outside the PR's scope, and then it gets a ticket and a date on the spot (in a no-ticket repo, a Loose ends item with a date), named in the report. Dismissing a high finding, a reply posted to GitHub, and anything outside the PR's scope still go to the user in one list.
 - **Review agent errored or returned nothing usable** → log "self review unavailable: <reason>" and proceed CI-only. Never block the PR on the reviewer.
 
 **Rules for the loop:**
 - Wait for the full CI run to settle before invoking /babysit-pr - pushing fixes while other required checks are still pending wastes a CI cycle.
 - Required checks are typically `test`, `integration-test`, `lint`, `types`, and `review`. Treat anything marked required by branch protection as required.
-- Never merge automatically, even when CI is green - surface "ready to merge" to the user.
+- Never merge from this loop, even when CI is green - surface "ready to merge" to the user, or leave it to the `watch` skill's wait when one runs.
 - Never force-push or skip checks; defer to /babysit-pr's safety rules.
 - Run the self review in a background subagent on `opus`, never in the main loop.
 - Never pass `--comment` to `/code-review` (GitHub posts need per-item approval) and never pass `--fix` (fixes are batched into one push).
@@ -140,7 +140,7 @@ Build one combined list: CI failures grouped by root cause, plus the self review
 ## Quality Checks
 
 Before committing, verify:
-- Approval on files you wish to commit
+- Approval on files you wish to commit: the user's, or the ship-it standing yes (board config `Ship-it standing yes: on`, a fresh review with no must-fix, tests passing)
 - `pr-precheck fix` ran clean on this tree (first push)
 - All files intended for commit are staged
 - Commit message follows the required format
@@ -166,7 +166,8 @@ After completing the workflow, provide:
 3. **PR Details**: PR number, title, and URL
 4. **CI Status**: Final state of required checks after the babysit loop (green / blocked + reason)
 5. **Self Review**: effort used, findings count, applied / dismissed / deferred, or "skipped (fix push)" / "unavailable: <reason>", decided by default: <list>
-6. **Next Steps**: Any follow-up actions needed (e.g., requesting reviews, manual conflict resolution). Review asks and replies on the PR follow the `reviewing-prs` skill
+6. **Close-out**: `Done <n> of <m>. Carried over: <item>, <ticket>, <date>` (or `Carried over: none`), counting the plan's numbered steps including the tail when a plan exists, else the PR's own steps (PR open, CI green, findings handled, review asked)
+7. **Next Steps**: Any follow-up actions needed (e.g., requesting reviews, manual conflict resolution). Review asks and replies on the PR follow the `reviewing-prs` skill
 
 ## Key Reminders
 
