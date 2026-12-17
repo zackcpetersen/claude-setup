@@ -47,7 +47,7 @@ The main session never reads `dispatch-prompts.md` or `page-template.md`. Each a
 
 `<skill_dir>` is `~/.claude/skills/board` (or a worktree copy, to test). Pass `model` and `subagent_type` as the section heading says (a gatherer's model comes from config). Give every key in that section's "needs" list below; the agent stops with BLOCKED naming any needed key that is missing, rather than guessing. Gatherer reports go as `report_files` (paths), never pasted; the main session never reads a report file (a one-shot reader returns one section when needed). Registry rows and outreach threads come from the Session state block, pasted; other scratchpad values (drafts today) are read by the agent from `scratchpad_url`.
 
-Report shape for every agent the board dispatches, including one-off research agents with no section here (put this line in their prompt): no open "calls for the user" list. Each open point ends in one of two sections: `Decided by default` (`<what>. Why: <reason>.`, two plain sentences, for any point with a reversible recommended option) or `Blocked: no reversible default` (`<question> | options | category`, only for points on the still-the-user's list or with no option to recommend).
+Report shape for every agent the board dispatches, including one-off research agents with no section here (put this line in their prompt): no open "calls for the user" list. Each open point ends in one of two sections: `Decided by default` (`<what>. Why: <reason>.`, two plain sentences, for any point with a reversible recommended option, most important first: risky, unusual or easy-to-miss entries at the top, marked `(look at this)`, which the session logs with `--field priority=high`) or `Blocked: no reversible default` (`<question> | options | category`, only for points on the still-the-user's list or with no option to recommend).
 
 Needs, per section:
 - every gatherer: report_mode, trial, plus:
@@ -174,7 +174,8 @@ Questions for the user that surface mid-work (a seeding agent unsure of an owner
 Every choice the session or an agent made on its own (the apply rule, a should-fix finding taken, a standing-yes ship-it, merge or plan start) is logged and shown, so the user can overrule it without being asked first.
 
 - Each entry is two plain sentences, written so a smart non-expert gets it: `<key>: <what was decided>. Why: <the reason>.` with a link when there is one. Example: `billing-export: Kept the old file name. Why: the partner's import job looks for that exact name.`
-- The moment it happens: `~/bin/board-event add decided-default <key> "<the entry>"` and one chat line starting `Decided by default:`.
+- The moment it happens: `~/bin/board-event add decided-default <key> "<the entry>"` and one chat line starting `Decided by default:`. Add `--field priority=high` when the entry is risky, unusual, easy to miss later, or something the user should look at.
+- Ordered, most important first, in chat and on the row: `priority high` entries at the top of the batch, routine ones below. Never bury the lead.
 - With `Decided by default digest: on`, the next checkpoint writes the entries under `## Decided by default` on today's row (writer.md). The section has one seen-mark for the whole batch, never one per entry. The user ticks it whenever they like; nothing waits on it. Unseen entries carry to the next day at rollover.
 - To overrule one, the user says so in chat or edits the line; the session undoes it (it was reversible by definition) and records the answer as a Decision.
 

@@ -74,7 +74,7 @@ Example row: `| PR 123 review | reviewer name | 2026-01-05 | 2026-01-08 |`. Nudg
 ## Decided by default
 - [ ] Seen (one tick for the whole list below; nothing waits on it)
 - <key>: <what was decided>. Why: <the reason>. <link> (<HH:MMZ>)
-Choices the session made without asking (written only with `Decided by default digest: on`). Two plain sentences each, for a non-expert. Unseen lines carry to the next day with `(since YYYY-MM-DD)`. Empty when nothing was decided.
+Choices the session made without asking (written only with `Decided by default digest: on`), most important first: risky, unusual or easy-to-miss entries (`priority high` events) at the top, routine ones below. Two plain sentences each, for a non-expert. Unseen lines carry to the next day with `(since YYYY-MM-DD)`. Empty when nothing was decided.
 
 ## Pacing
 - Capacity note: what is reasonable today and what is deliberately deferred.

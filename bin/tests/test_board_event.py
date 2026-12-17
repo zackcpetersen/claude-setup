@@ -118,6 +118,12 @@ class BoardEventTests(unittest.TestCase):
         self.assertNotIn("URGENT", out)
         self.assertEqual(self.lines()[-1]["kind"], "decided-default")
 
+    def test_decided_default_priority_shows_and_is_checked(self):
+        self.add("decided-default", "k", "Dropped the old column. Why: nothing reads it", "--field", "priority=high")
+        _, out, _ = self.run_cli("today")
+        self.assertIn("decided-default k (priority high): Dropped the old column", out)
+        self.assertEqual(self.run_cli("add", "decided-default", "k", "x", "--field", "priority=urgent")[0], 2)
+
     def test_reraised_wait_after_clear_is_written(self):
         link = "https://example.invalid/thread/1"
         wait = self.add("waiting-on", "k", "Waiting on the export file", "--link", link)
