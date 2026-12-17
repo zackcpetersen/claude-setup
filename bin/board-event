@@ -18,7 +18,7 @@ KINDS = {
     "merged": False, "deployed": False, "run-started": False, "run-finished": False,
     "failed": True, "job-progress": False, "job-done": False, "decision": False,
     "draft-created": False, "draft-sent": False, "waiting-on": False, "needs-you": True,
-    "cleared": False, "goal-tick": False, "note": False,
+    "cleared": False, "goal-tick": False, "note": False, "decided-default": False,
 }
 NEVER_DEDUPED = {"failed", "needs-you", "cleared"}  # a repeat must re-raise or re-clear, unless --dedupe is given
 TEXT_MAX = 300
@@ -89,6 +89,8 @@ def build_event(args):
         if not re.match(r"^https?://\S+$", link):
             raise Invalid(f"--link must be an http(s) URL, got {link!r}")
     fields = parse_fields(args.field)
+    if "priority" in fields and fields["priority"] not in ("high", "normal"):
+        raise Invalid("--field priority must be high or normal")
     ev = {"v": 1, "id": None, "ts": None, "day": None, "key": args.key, "kind": args.kind, "text": args.text}
     ev.update({k: v for k, v in (("links", links), ("ref", args.ref), ("project", args.project), ("fields", fields)) if v})
     ev["urgent"] = KINDS[args.kind] if args.urgent is None else args.urgent
@@ -198,7 +200,8 @@ def show(rows, as_json, kinds=None, key=None):
             print(raw)
         else:
             links = f" [{', '.join(ev['links'])}]" if ev.get("links") else ""
-            print(f"{ev['id']} {ev.get('kind')} {ev.get('key')}: {ev.get('text')}{links}")
+            top = " (priority high)" if (ev.get("fields") or {}).get("priority") == "high" else ""
+            print(f"{ev['id']} {ev.get('kind')} {ev.get('key')}{top}: {ev.get('text')}{links}")
     return 0
 
 

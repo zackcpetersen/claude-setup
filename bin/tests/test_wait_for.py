@@ -107,6 +107,86 @@ class Base(unittest.TestCase):
         return result + (calls,)
 
 
+class StandingMergeTests(Base):
+    """`wait-for pr --standing`: the facts the watch skill's standing merge rule reads, failing closed."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg_path.write_text(CFG_MD.format(tmp=self.tmp).replace(
+            "- Connectors: slack mcp__slack__",
+            '- Connectors: slack mcp__slack__\n- Merge standing yes: on <!-- note -->\n- Risk signal: label risky, label risk: medium, safe label risk: low, template "Risk: High", safe template "Risk: Low"'))
+
+    def run_standing(self, v=None, author="me", me="me", reviews=None, labels=(), body="", checks=None, raw_reviews=None):
+        reviews = [("rev", "User", "APPROVED", H1)] if reviews is None else reviews
+        table = {
+            "author,labels,body": {"author": {"login": author}, "labels": [{"name": n} for n in labels], "body": body},
+            "api user": me + "\n",
+            "/reviews": raw_reviews if raw_reviews is not None else "\n".join("\t".join(r) for r in reviews) + "\n",
+            "pr view": v or view(),
+        }
+        if checks is not None:
+            table["pr checks"] = checks
+        rc, out, err, calls = self.run_with(table, "pr", "acme/app", "7", "--standing")
+        self.assertEqual(rc, 0, err)
+        return out
+
+    def test_human_approval_on_head_with_low_risk_line(self):
+        self.assertEqual(self.run_standing(body="## Risk\n- Risk: Low"), f"READY 7 {H1} approved standing=ok risk=low")
+
+    def test_no_signal_means_none(self):
+        self.assertEqual(self.run_standing(), f"READY 7 {H1} approved standing=ok risk=none")
+        # a risk line worded some other way is not a positive low signal
+        self.assertTrue(self.run_standing(body="Risk: Medium").endswith("risk=none"))
+
+    def test_risk_label_and_line_mean_high(self):
+        self.assertTrue(self.run_standing(labels=["Risky"]).endswith("standing=ok risk=high"))
+        self.assertTrue(self.run_standing(body="**Risk: high** - touches prod data").endswith("risk=high"))
+
+    def test_safe_label_means_low_and_risk_label_wins(self):
+        self.assertTrue(self.run_standing(labels=["risk: low"]).endswith("standing=ok risk=low"))
+        self.assertTrue(self.run_standing(labels=["risk: low", "risk: medium"]).endswith("risk=high"))
+        self.assertEqual(self.cfg_risk(), (["risky", "risk: medium"], ["risk: low"]))
+
+    def cfg_risk(self):
+        c = W.load_config(self.cfg_path)
+        return c["risk_labels"], c["safe_labels"]
+
+    def test_bot_approval_does_not_count(self):
+        out = self.run_standing(reviews=[("claude", "Bot", "APPROVED", H1)])
+        self.assertTrue(out.endswith("standing=no:no-human-approval-on-head"))
+
+    def test_approval_of_an_older_commit_does_not_count(self):
+        out = self.run_standing(reviews=[("rev", "User", "APPROVED", H2), ("rev", "User", "COMMENTED", H1)])
+        self.assertTrue(out.endswith("standing=no:no-human-approval-on-head"))
+
+    def test_self_approval_and_other_authors(self):
+        self.assertTrue(self.run_standing(reviews=[("me", "User", "APPROVED", H1)]).endswith("no-human-approval-on-head"))
+        self.assertTrue(self.run_standing(author="someone").endswith("standing=no:not-own-pr"))
+        self.assertTrue(self.run_standing(me="").endswith("standing=no:not-own-pr"))
+
+    def test_review_not_required_and_optional_failures(self):
+        # no required review in the repo: a human approval of the head still counts, its absence still blocks
+        self.assertEqual(self.run_standing(view(reviewDecision="")), f"READY 7 {H1} no-review-required standing=ok risk=none")
+        self.assertTrue(self.run_standing(view(reviewDecision=""), reviews=[]).endswith("standing=no:no-human-approval-on-head"))
+        v = view(statusCheckRollup=[OK, BAD], mergeStateStatus="UNSTABLE")
+        self.assertTrue(self.run_standing(v, checks=[{"name": "build", "bucket": "pass"}]).endswith("standing=no:optional-failed"))
+
+    def test_unreadable_reviews_fail_closed(self):
+        out = self.run_standing(raw_reviews=W.subprocess.CalledProcessError(1, "gh"))
+        self.assertTrue(out.endswith("standing=no:unreadable"))
+
+    def test_needs_the_config_line(self):
+        self.cfg_path.write_text(CFG_MD.format(tmp=self.tmp))
+        rc, out, err, _ = self.run_with({"pr view": view()}, "pr", "acme/app", "7", "--standing")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("Merge standing yes: on", err + out)
+
+    def test_without_flag_line_is_unchanged(self):
+        rc, out, _, calls = self.run_with({"pr view": view()}, "pr", "acme/app", "7")
+        self.assertEqual(out, f"READY 7 {H1} approved")
+        self.assertEqual(len(calls), 1)
+
+
 class ConfigTests(Base):
     def test_load_config_kept_lines(self):
         self.assertEqual(self.cfg["deploy_rules"]["acme/web"], {"type": "workflow", "name": "deploy", "branch": "main"})

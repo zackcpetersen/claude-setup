@@ -19,7 +19,7 @@ Without tidy config (`~/.claude/config/tidy.md` or a `### Tidy` section in CLAUD
 |---|---|---|
 | `daily` | Every board wrap | Tier 1 only: merged worktrees and branches, finished processes and agents, empty plan and handoff files, old poll events. One line out unless something needs the user |
 | `stale` | Every rollover, after today's row exists | Flags old board lines and old local items (plans, handoffs, memories) into the board's Open questions queue. One line out |
-| `weekly` | Wrap when the scan says `weekly_today` or `weekly_due` (it reads the real date, never assume the weekday), or rollover's answer was "at wrap"; `/tidy weekly` or `/board tidy` any time | Everything: Tier 1 without asking, one question per Tier 2 category, the report-only list, Loose ends review |
+| `weekly` | Wrap when the scan says `weekly_today` or `weekly_due` (it reads the real date, never assume the weekday), or rollover's answer was "at wrap"; `/tidy weekly` or `/board tidy` any time | Everything: Tier 1 without asking, one question per Tier 2 category, the report-only list, Loose ends review, standing-yes proposals |
 
 Every mode takes `--dry-run`: run `scan --no-fetch` and `apply --dry-run`, print the report, change nothing and write no state. `stale` mode never fetches.
 
@@ -30,7 +30,8 @@ Steps for any mode:
 3. Agents first: `ListAgents`, then `TaskStop` every idle agent whose work is done (read anything still needed from it first). Background shells the session started: stop those whose log says done. A worktree that any live process still works in is never removed (scan and apply both check).
 4. Pipe the Tier 1 findings, as a JSON list, to `~/bin/tidy apply --mode <mode>`. No question. Never pipe the scan output itself: `apply` refuses anything but a list.
 5. Tier 2: one grouped question per category (below). On a yes, add `"approved": true` to exactly the approved findings and pipe them as a JSON list to `apply`. `apply` refuses any Tier 2 item without that marker.
-6. Print the report (shape below) and append it to the day's handoff.
+6. Weekly only, when `~/bin/ask-log` exists: run `~/bin/ask-log report`. Each `PROPOSE <category>` line (3 or more answers in a row took the recommended option) becomes one question in the same grouped batch: "Make `<category>` a standing yes: apply the recommended option, log it as Decided by default, stop asking? (Recommended) / Keep asking". On a yes, for `ship-it`, `merge` or `plan-approval` set the matching config line to `on` (board `Ship-it standing yes` or `Plan auto-start`, watch `Merge standing yes`), so their built-in checks still apply; for any other category write the rule where the user keeps standing rules (their CLAUDE.md or the board config's `#### Standing yeses`). Then `~/bin/ask-log decide --category <c> --status adopted`; on a no, `--status declined` (the count starts again). Categories the script marks `KEEP-ASKING` are never proposed.
+7. Print the report (shape below) and append it to the day's handoff.
 
 ## Merged, defined once
 
@@ -86,7 +87,7 @@ Weekly, in chat and appended to the handoff. Counts first, one line per heading:
 Tidy weekly 2026-11-20: removed 41, archived 9, needs you 5 questions, left 3
 Removed (no ask): 38 merged branches (app 30, infra 5, web 3), 2 empty plan folders, 1 finished task
 Archived: 7 handoffs (to archive/2026-10), 2 plans
-Questions: gone branches (21), finished-work memories (3), old board lines (7), Loose ends (2), permission rules (list)
+Questions: gone branches (21), finished-work memories (3), old board lines (7), Loose ends (2), permission rules (list), standing yeses (1: review-finding)
 Left alone: 3 dirty mains (app, web, api), listed since 2026-10-30
 Skipped (changed since scan): 0
 Log: ~/.claude/tidy/log.jsonl (each line has a restore command)

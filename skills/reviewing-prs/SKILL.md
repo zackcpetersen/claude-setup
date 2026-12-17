@@ -46,7 +46,7 @@ Low-priority issues and nice-to-haves are not posted, however tempting. Drop any
 - A review ask is one line, matching how the team posts them: the PR link first, as a hyperlink labelled "PR", then "for" and a plain description of what it does. Shape: `<PR link|PR> for <what it does in plain words>`. No "Review request:" prefix, no CI state, no ask ("could someone take a pass"), no dates, no closing sentence. When a voice page is configured, it holds real examples.
 - Only ask on PRs that are ready, never merged ones. Bump the existing ask instead of posting a new one. Tickets are linked in the PR description, and PRs are referred to by ticket key with the number as the detail.
 - Fold related small changes into one PR; reviewers prefer one read.
-- After a review: address every comment, reply briefly, re-request. Merge only when approved, every comment addressed, CI green, and the user has said to merge.
+- After a review: address every comment, reply briefly, re-request. Merge only when approved, every comment addressed, CI green, and the user has said to merge or the `watch` skill's Standing merge check passed.
 
 ## Common mistakes
 
@@ -61,4 +61,4 @@ Low-priority issues and nice-to-haves are not posted, however tempting. Drop any
 | Dropping a low that is a one-line fix | Post it as a nit |
 | A review ask with a request, CI state, merged PRs or the whole stack explained | `<PR link\|PR> for <what it does>`, ready PRs only |
 | Drafting a GitHub reply as a Slack message | GitHub replies are posted on GitHub |
-| Merging a dependabot PR on your own | Approve, then merge once the user says so |
+| Merging a dependabot PR on your own | Approve, then merge once the user says so (the merge standing yes covers only the user's own PRs) |

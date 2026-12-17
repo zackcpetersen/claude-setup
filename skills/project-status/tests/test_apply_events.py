@@ -216,10 +216,11 @@ class ApplyEvents(unittest.TestCase):
         self.log(ev(1, "run-started", "billing-migration", "Started"), ev(2, "goal-tick", "billing-migration", "Goal"),
                  ev(3, "draft-created", "billing-migration", "Draft", fields={"draft_id": "d1"}),
                  ev(4, "draft-sent", "billing-migration", "Sent", fields={"draft_id": "d1"}),
-                 ev(5, "failed", "billing-migration", "Chunk 4 failed", urgent=True))
+                 ev(5, "failed", "billing-migration", "Chunk 4 failed", urgent=True),
+                 ev(6, "decided-default", "billing-migration", "Kept the retry at 3: matches the old job"))
         before = self.project()
         r = self.run_apply()
-        self.assertIn("applied 0, skipped 4, unplaced 1", r.stdout)
+        self.assertIn("applied 0, skipped 5, unplaced 1", r.stdout)
         self.assertIn("failed billing-migration: Chunk 4 failed", r.stdout)
         self.assertEqual(self.project(), before)
 

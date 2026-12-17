@@ -30,7 +30,7 @@ from derive import canonical_ref, specific_ref
 ID_RE = re.compile(r"^\d{8}T\d{6}Z-\d{4}$")
 TICKET_RE = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 PROGRESS_KINDS = {"merged", "deployed", "run-finished", "note"}
-NO_CHANGE_KINDS = {"run-started", "goal-tick", "draft-created", "draft-sent"}
+NO_CHANGE_KINDS = {"run-started", "goal-tick", "draft-created", "draft-sent", "decided-default"}
 TRUTHY = {"true", "yes", "1", "on"}  # the same set inbox.py reads as a pin
 
 

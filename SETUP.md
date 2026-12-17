@@ -107,6 +107,17 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
+- 2026-12-17: Decide by default. The board applies reversible
+  recommended choices and lists them under "Decided by default"; new
+  `~/bin/ask-log` and `wait-for pr --standing`. Per machine: run
+  ./update.sh (it links `ask-log`), add `"Bash(~/bin/ask-log *)"` to
+  `permissions.allow` the same way as the `board-event` entry, and to
+  turn the standing yeses on copy the `#### Standing yeses` block of
+  `config/board.example.md` into `~/.claude/config/board.md` and the
+  `Merge standing yes` and `Risk signal` lines of
+  `config/watch.example.md` into `~/.claude/config/watch.md`. All are
+  off until you set them.
+
 - 2026-12-16: New `meeting-capture` skill. Per machine: rerun `./install.sh`
   to link it, then copy `config/meeting-capture.example.md` to
   `~/.claude/config/meeting-capture.md` and fill it in.

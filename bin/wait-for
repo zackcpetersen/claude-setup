@@ -209,7 +209,48 @@ def load_config(path=None):
         url, env_file, token_var = (_field(m.group(i), "Dagster", path) for i in (1, 2, 3))
         dagster = {"url": url, "env_file": _expand(env_file), "token_var": token_var}
 
-    return {"dagster": dagster, "deploy_rules": {repo: parse_deploy_rule(rule) for repo, rule in rules.items()}}
+    return {"dagster": dagster, "deploy_rules": {repo: parse_deploy_rule(rule) for repo, rule in rules.items()},
+            "merge_standing": watches.get("Merge standing yes", "").strip().lower() == "on",
+            "risk_labels": [m.strip().lower() for m in re.findall(r"(?<!safe )label\s+([^,\"]+)", watches.get("Risk signal", ""))],
+            "safe_labels": [m.strip().lower() for m in re.findall(r"safe label\s+([^,\"]+)", watches.get("Risk signal", ""))],
+            "risk_lines": [m.strip().lower() for m in re.findall(r'(?<!safe )template\s+"([^"]+)"', watches.get("Risk signal", ""))],
+            "safe_lines": [m.strip().lower() for m in re.findall(r'safe template\s+"([^"]+)"', watches.get("Risk signal", ""))]}
+
+
+def risk_level(labels, body, risk_labels, risk_lines, safe_labels=(), safe_lines=()):
+    """high: a risky label or line matches. low: only a positive safe label or line, never the absence of a risky one.
+    none: neither, so the session falls back to the plan's Risk: line."""
+    names = {name.lower() for name in labels}
+    if set(risk_labels) & names:
+        return "high"
+    text = [ln.strip(" -*#>\t").lower() for ln in (body or "").splitlines()]
+    if any(rl in ln for rl in risk_lines for ln in text):
+        return "high"
+    if set(safe_labels) & names or any(sl in ln for sl in safe_lines for ln in text):
+        return "low"
+    return "none"
+
+
+def standing_check(repo, number, head, line, cfg):
+    """The facts for the watch skill's standing merge rule, appended to a READY line. Anything unread fails closed."""
+    if " optional-failed=" in line:
+        return "standing=no:optional-failed"
+    try:
+        info = json.loads(run_cmd(["gh", "pr", "view", str(number), "--repo", repo, "--json", "author,labels,body"]))
+        me = run_cmd(["gh", "api", "user", "--jq", ".login"]).strip()
+        rows = run_cmd(["gh", "api", f"repos/{repo}/pulls/{number}/reviews", "--paginate", "--jq",
+                        ".[] | [.user.login, .user.type, .state, .commit_id] | @tsv"]).splitlines()
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return "standing=no:unreadable"
+    author = (info.get("author") or {}).get("login") or ""
+    if not me or author != me:
+        return "standing=no:not-own-pr"
+    # A bot can approve under a login without "[bot]", so judge by user.type; only an approval of this exact head counts.
+    if not any(f[1] == "User" and f[2] == "APPROVED" and f[3] == head and f[0] != author
+               for f in (r.split("\t") for r in rows) if len(f) == 4):
+        return "standing=no:no-human-approval-on-head"
+    labels = [lab.get("name", "") for lab in info.get("labels") or []]
+    return f"standing=ok risk={risk_level(labels, info.get('body'), cfg['risk_labels'], cfg['risk_lines'], cfg['safe_labels'], cfg['safe_lines'])}"
 
 
 def _split_list(text):
@@ -402,7 +443,7 @@ def required_failures(repo, number):
     return [c.get("name") or "unknown" for c in json.loads(out or "[]") if c.get("bucket") in ("fail", "cancel")]
 
 
-def poll_pr(repo, number, sha=None):
+def poll_pr(repo, number, sha=None, standing=None):
     view = json.loads(run_cmd(["gh", "pr", "view", str(number), "--repo", repo, "--json", PR_FIELDS]))
     state, head = view.get("state"), view.get("headRefOid") or ""
     merge_state, review = view.get("mergeStateStatus"), view.get("reviewDecision") or ""
@@ -429,7 +470,8 @@ def poll_pr(repo, number, sha=None):
             and not any_pending(rollup):
         line = f"READY {number} {head} {'approved' if review == 'APPROVED' else 'no-review-required'}"
         optional = failed_names(rollup)
-        return line + (" optional-failed=" + ",".join(optional) if optional else "")
+        line += " optional-failed=" + ",".join(optional) if optional else ""
+        return line + " " + standing_check(repo, number, head, line, standing) if standing else line
     return None
 
 
@@ -837,6 +879,8 @@ def build_parser():
     pr.add_argument("repo")
     pr.add_argument("number", type=int)
     pr.add_argument("--sha", help="the approved head; exit HEAD_MOVED when it changes")
+    pr.add_argument("--standing", action="store_true",
+                    help="on READY, add the standing merge facts (needs `Merge standing yes: on` in the ### Watches config)")
     dp = sub.add_parser("deploy", parents=[common], help="wait for a sha to reach prod: DEPLOYED DEPLOY_FAILED")
     dp.add_argument("repo")
     dp.add_argument("sha")
@@ -860,7 +904,12 @@ def run(args):
     secrets = ()
     if args.mode == "pr":
         what = f"pr {args.repo}#{args.number}"
-        poll = lambda: poll_pr(args.repo, args.number, args.sha)
+        standing = None
+        if args.standing:
+            standing = load_config(args.config)
+            if not standing["merge_standing"]:
+                raise WaitError("--standing needs `- Merge standing yes: on` in the ### Watches config")
+        poll = lambda: poll_pr(args.repo, args.number, args.sha, standing)
     elif args.mode == "deploy":
         cfg = load_config(args.config)
         rule = cfg["deploy_rules"].get(args.repo)

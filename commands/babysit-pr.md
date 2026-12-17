@@ -165,14 +165,14 @@ If a PR has been waiting for review for more than 3 business days with no activi
 
 If any comments remain unaddressed, this PR is NOT ready to merge - route it through the Review Comments flow and discuss the outstanding items with the user first.
 
-Once comments are clear AND CI is green AND the PR is approved, do not merge automatically. Surface it to the user:
+Once comments are clear AND CI is green AND the PR is approved, do not merge from here. When a `watch` wait with the Standing merge check runs on this PR, say "ready; the watch merges it if the standing check passes". Otherwise surface it to the user:
 > "PR #<number> - **<title>** is approved, all checks are passing, and all comments (including bot reviews) are addressed. Ready to merge. Should I go ahead?"
 
 ---
 
 ## Safety Rules
 
-1. **Never merge without user confirmation** - always ask first, even if everything is green.
+1. **Never merge from here** - ask first, even if everything is green; the only merge without a fresh yes is the `watch` skill's Standing merge check.
 2. **Never force-push** - if a rebase would require `--force`, stop and tell the user.
 3. **Never modify PRs in repos you don't own** - check `gh repo view` ownership first if uncertain.
 4. **Confirm before pushing code changes** to a PR - summarize what you changed and get approval before running `/pr`.
