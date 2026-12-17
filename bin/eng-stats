@@ -584,6 +584,7 @@ class Pr:
         self.created = parse_time(row.get("created_at"))
         self.start = parse_time(row.get("ready_at")) or self.created
         self.merged = parse_time(row.get("merged_at"))
+        self.open = (row.get("state") or "").upper() == "OPEN"
         self.reviews = []  # (by, at) by others, not bots, oldest first
         for r in row.get("reviews") or []:
             at = parse_time(r.get("at"))
@@ -607,7 +608,7 @@ def window_facts(prs, members, a, b, clock):
         for by, at in p.reviews:
             if by in members and _in(at, a, b):
                 given.add((by, p.key))
-    return {"merged": merged, "given": len(given),
+    return {"merged": merged, "given": len(given), "opened": sum(1 for p in mine if _in(p.created, a, b)),
             "received": sum(1 for p in mine if _in(p.first_review, a, b)),
             "ttfr": [clock.hours_between(p.start, p.first_review) for p in merged if p.first_review and p.start],
             "ttm": [clock.hours_between(p.start, p.merged) for p in merged if p.start]}
@@ -627,7 +628,7 @@ def group_window(prs, members, a, b, clock, repo_groups):
     for p in merged:
         name = next((g for g, repos in repo_groups.items() if p.repo in (repos or [])), "other")
         by_group[name] += 1
-    return {"merged": len(merged), "reviews_given": f["given"], "reviews_received": f["received"],
+    return {"merged": len(merged), "opened": f["opened"], "reviews_given": f["given"], "reviews_received": f["received"],
             "ttfr_h": spread(f["ttfr"]), "ttm_h": spread(f["ttm"]),
             "merged_no_review": sum(1 for p in merged if not p.reviews), "re_reviews": re_reviews,
             "by_repo_group": by_group}
@@ -641,13 +642,14 @@ def week_starts(now, tz):
 
 def group_weekly(prs, members, now, tz, clock):
     starts = week_starts(now, tz)
-    out = {"weeks": [d.isoformat() for d in starts], "merged": [], "given": [], "received": [],
+    out = {"weeks": [d.isoformat() for d in starts], "opened": [], "merged": [], "given": [], "received": [],
            "ttfr_h": [], "ttm_h": []}
     tick = timedelta(microseconds=1)  # (a, b] shifted by a tick: a week runs from Monday 00:00 up to the next
     for d in starts:
         a = datetime.combine(d, time(0), tzinfo=tz)
         b = datetime.combine(d + timedelta(days=7), time(0), tzinfo=tz)
         f = window_facts(prs, members, a - tick, min(b - tick, now), clock)
+        out["opened"].append(f["opened"])
         out["merged"].append(len(f["merged"]))
         out["given"].append(f["given"])
         out["received"].append(f["received"])
@@ -693,6 +695,7 @@ def compute(home, conf, now, tz):
     for name, members in groups.items():
         out_groups[name] = {
             "weekly": group_weekly(prs, members, now, tz, clock),
+            "open_now": sum(1 for p in prs if p.author in members and not p.bot and p.open),
             "windows": {str(d): group_window(prs, members, now - timedelta(days=d), now, clock, repo_groups)
                         for d in WINDOWS},
         }

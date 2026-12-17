@@ -59,14 +59,28 @@ config.json (optional, keeps anything specific to one person or company out of t
                the list's size limit ("N of 12") and the age past which a loose end is flagged.
   motion       "calm", "lively" (default), "bold" or "off": how much the page moves. Only work under way keeps
                moving; prefers-reduced-motion always turns it off. See the Motion block in page.css.
+  spend        nothing to set: when `claude-spend` is on PATH (or STATUS_SPEND_CMD names it; set it empty to turn this
+               off) the build runs `claude-spend --dashboard-json` and adds a Spend tab to the Stats page (#github-spend).
+               Only whitelisted numbers, model names and role keys reach the page. A failure leaves the tab out.
+
+<home>/feeds/jira.json (optional): your own ticket stats for the Tickets tab (#github-tickets), aggregates only:
+  generated_at, project, scope, weekly {weeks[], created[], closed[]}, open_by_status {status: n},
+  sprints[] {name, start, end, in_sprint, closed, active}, cycle_h {median, p90, n, straight_to_done}.
+  Ticket keys, titles and people are never read from it.
+  jira         {"site": "...", "project": "ABC", "board": 1}: turns on the rollover's Tickets feed (see SKILL.md Refresh);
+               the page itself only reads <home>/feeds/jira.json.
   focus        {"up_next": 3, "cap": 5, "parked_patterns": ["^Idea\\b"], "parked_after_days": 14, "feed_note_hours": 24}:
                the one-screen layout (see derive.DEFAULTS).
 """
 import argparse
 import base64
 import json
+import math
+import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -163,11 +177,162 @@ def read_json(path, label, errors):
         return None
 
 
+SPEND_TIMEOUT = 90
+
+
+def _num(v):
+    """A finite number rounded to cents; anything else (text, NaN, infinity, bool) is 0."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+        return 0.0
+    return round(float(v), 2)
+
+
+def _list(v, n):
+    """The first n items of a list; anything that is not a list is empty."""
+    return v[:n] if isinstance(v, list) else []
+
+
+def _dict(v):
+    return v if isinstance(v, dict) else {}
+
+
+def _text(v, n):
+    """Free text from a feed (a sprint or status name): strings only, ticket-key shapes and markup removed."""
+    if not isinstance(v, str):
+        return ""
+    v = re.sub(r"\b[A-Za-z][A-Za-z0-9]*-\d+\b", "", v)
+    return re.sub(r"[^A-Za-z0-9 .()'/,-]", "", v).strip()[:n]
+
+
+def _model(v):
+    v = str(v or "")
+    return v if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}", v) else "unknown"
+
+
+def _role(v):
+    return v if isinstance(v, str) and re.fullmatch(r"[a-z]{1,20}", v) else "other"
+
+
+def spend_clean(d):
+    """The Spend block the page may show, copied key by key from claude-spend's dashboard JSON. Anything not
+    listed here (and any free text) is dropped, so names, ids and descriptions can never reach the page."""
+    if not isinstance(d, dict) or not isinstance(d.get("windows"), dict):
+        return None
+    labels = {k: _text(v, 30) for k, v in _dict(d.get("role_labels")).items() if _role(k) == k and _text(v, 30)}
+    win = {}
+    for k in ("today", "week", "month"):
+        w = d["windows"].get(k)
+        if not isinstance(w, dict):
+            return None
+        win[k] = {"from": str(w.get("from", ""))[:10], "usd": _num(w.get("usd")), "usd_ex_advisor": _num(w.get("usd_ex_advisor")),
+                  "advisor_usd": _num(w.get("advisor_usd")), "agent_runs": int(_num(w.get("agent_runs"))),
+                  "by_model": [{"key": _model(x.get("key")), "usd": _num(x.get("usd"))} for x in _list(w.get("by_model"), 12) if isinstance(x, dict)],
+                  "by_role": [{"key": _role(x.get("key")), "usd": _num(x.get("usd"))} for x in _list(w.get("by_role"), 12) if isinstance(x, dict)],
+                  "avg_run": [{"key": _role(x.get("key")), "runs": int(_num(x.get("runs"))), "usd": _num(x.get("usd"))}
+                              for x in _list(w.get("avg_run_usd_by_role"), 12) if isinstance(x, dict)]}
+    m = d.get("month") if isinstance(d.get("month"), dict) else {}
+    ts = d.get("token_shares") if isinstance(d.get("token_shares"), dict) else {}
+    top = []
+    for x in _list(d.get("top_runs_today"), 5):
+        if isinstance(x, dict):
+            hm = re.search(r"started (\d\d:\d\d)$", str(x.get("label", "")))
+            top.append({"role": _role(x.get("role")), "model": _model(x.get("model")), "usd": _num(x.get("usd")), "start": hm.group(1) if hm else ""})
+    return {
+        "today": str(d.get("today", ""))[:10],
+        "generated_at": str(d.get("generated_at", ""))[:25],
+        "role_labels": labels,
+        "windows": win,
+        "daily": [{"date": str(x.get("date", ""))[:10], "usd": _num(x.get("usd")), "usd_ex_advisor": _num(x.get("usd_ex_advisor"))}
+                  for x in _list(d.get("daily"), 31) if isinstance(x, dict)],
+        "shares": {k: _num((ts.get(k) or {}).get("usd_share")) if isinstance(ts.get(k), dict) else 0.0
+                   for k in ("cache_read", "cache_write", "input", "output")},
+        "top_runs": top,
+        "runs_today": int(_num(d.get("agent_runs_today"))),
+        "month": {"day": int(_num(m.get("day"))), "days": int(_num(m.get("days_in_month"))),
+                  "mtd": _num(m.get("month_to_date_ex_advisor")), "projected": _num(m.get("projected_ex_advisor")),
+                  "limit": _num(m.get("limit")) or None},
+    }
+
+
+def _ints(v, n=24):
+    return [int(_num(x)) for x in _list(v, n)]
+
+
+def jira_clean(d):
+    """The Tickets tab, copied key by key from feeds/jira.json. Counts, dates, sprint and status names only."""
+    if not isinstance(d, dict) or not isinstance(d.get("weekly"), dict):
+        return None
+    wk = d["weekly"]
+    date = lambda v: v[:10] if isinstance(v, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", v[:10]) else ""
+    weeks = [date(x) for x in _list(wk.get("weeks"), 24) if date(x)]
+    cy = _dict(d.get("cycle_h"))
+    opt = lambda v: _num(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    return {
+        "generated_at": str(d.get("generated_at", ""))[:25],
+        "project": _text(d.get("project"), 12),
+        "weeks": weeks, "created": _ints(wk.get("created")), "closed": _ints(wk.get("closed")),
+        "open_by_status": {_text(k, 30): int(_num(v)) for k, v in list(_dict(d.get("open_by_status")).items())[:8] if _text(k, 30)},
+        "sprints": [{"name": _text(x.get("name"), 40), "start": date(x.get("start")), "end": date(x.get("end")),
+                     "in_sprint": int(_num(x.get("in_sprint"))), "closed": int(_num(x.get("closed"))), "active": x.get("active") is True}
+                    for x in _list(d.get("sprints"), 50)[-8:] if isinstance(x, dict)],
+        "cycle_h": {"median": opt(cy.get("median")), "p90": opt(cy.get("p90")),
+                    "n": int(_num(cy.get("n"))), "straight_to_done": int(_num(cy.get("straight_to_done")))},
+    }
+
+
+def jira_view(home):
+    """The Tickets tab from <home>/feeds/jira.json, or None (with a warning) when it is missing or malformed."""
+    try:
+        return jira_clean(read_json(home / "feeds" / "jira.json", "jira", {}))
+    except Exception as e:  # a malformed feed must never stop the build
+        print(f"warning: tickets tab skipped: {type(e).__name__}", file=sys.stderr)
+        return None
+
+
+def finite(o):
+    """A copy with NaN and infinity replaced by None, so the page's JSON.parse never fails."""
+    if isinstance(o, float) and not math.isfinite(o):
+        return None
+    if isinstance(o, dict):
+        return {k: finite(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [finite(v) for v in o]
+    return o
+
+
+def spend_view(tz=None):
+    """Run claude-spend for the Spend section; None (with a warning) when it is missing or fails."""
+    cmd = os.environ.get("STATUS_SPEND_CMD")
+    cmd = shutil.which("claude-spend") if cmd is None else (shutil.which(cmd) or (cmd if cmd and os.path.exists(cmd) else None))
+    if not cmd:
+        return None
+    args = [cmd, "--dashboard-json"] + (["--tz", str(tz)] if tz else [])
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=SPEND_TIMEOUT)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr.strip().splitlines() or ["exit " + str(r.returncode)])[-1][:160])
+        out = spend_clean(json.loads(r.stdout))
+        if out is None:
+            raise ValueError("unexpected JSON shape")
+        return out
+    except Exception as e:  # bad output from the tool must never stop the build
+        print(f"warning: spend section skipped: {str(e).splitlines()[0][:160] if str(e) else type(e).__name__}", file=sys.stderr)
+        return None
+
+
+def page_json(page):
+    try:
+        text = json.dumps(page, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        text = json.dumps(finite(page), ensure_ascii=False, allow_nan=False)
+    return text.replace("<", "\\u003c")
+
+
 def render(page, title):
     html = (HERE / "template.html").read_text()
     for marker, value in (("__TITLE__", title), ("/*__CSS__*/", (HERE / "page.css").read_text()),
                           ("/*__THEME__*/", page.pop("_theme_css")), ("/*__JS__*/", (HERE / "page.js").read_text()),
-                          ("__DATA__", json.dumps(page, ensure_ascii=False).replace("<", "\\u003c"))):
+                          ("__DATA__", page_json(page))):
         html = html.replace(marker, value, 1)
     return html
 
@@ -267,6 +432,12 @@ def main(argv=None):
     if brand:
         page["config"]["brand"] = brand
     page.update(view)
+    spend = spend_view(cfg.get("tz"))
+    if spend:
+        page["spend"] = spend
+    jira = jira_view(home) if home else None
+    if jira:
+        page["jira"] = jira
     page["_theme_css"] = theme_css(theme)
     title = str(cfg.get("title", "Project Status")).replace("<", "").replace(">", "").replace("&", "and")
     html = render(page, title)

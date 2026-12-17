@@ -205,7 +205,7 @@ function header(){
       late ? h('a', {class: 'chip late', href: '#late', title: 'Every late item'}, late + ' late') : null,
       h('a', {class: 'chip', href: '#running'}, RUN.some(r => r.live && !r.late) ? h('span', {class: 'live-dot', 'aria-hidden': 'true'}) : null, RUN.length + ' running'),
       h('a', {class: 'chip', href: '#wins'}, WINS.length + ' wins today'),
-      PIPE || HAS_STATS ? h('a', {class: 'chip gh', href: '#github', title: 'PR pipeline, review requests and stats'}, 'GitHub stats') : null));
+      PIPE || HAS_STATS || JI || SP ? h('a', {class: 'chip gh', href: '#github', title: 'PR, ticket and spend stats'}, 'Stats') : null));
 }
 function footer(){
   const srcBad = (D.sources || []).filter(x => x.state !== 'ok');
@@ -263,6 +263,86 @@ function homePage(){
   const merged = F.merged_this_week ? h('a', {href: '#github'}, F.merged_this_week + ' PRs merged this week') : null;
   const winTile = section({id: 'win', title: 'Wins today', n: WINS.length, href: '#wins', aside: merged}, WINS.length ? list(WINS.map(winRow), CAP) : empty('Nothing done yet today.'));
   return [h('div', {class: 'grid'}, h('div', {class: 'col'}, hero(), upTile, shelf), h('div', {class: 'col'}, pj), h('div', {class: 'col'}, runTile, winTile))];
+}
+
+// ---------- Stats page, Spend tab (only when the build found claude-spend) ----------
+// Every number is an estimate from this machine's transcripts. No motion here: plain classes only (no .tile, .bar or
+// .chip, which the entrance animates). Coral only when the month-end projection passes the limit.
+const SP = D.spend || null;
+const SP_ROLE = (SP && SP.role_labels) || {};  // labels come with the data (claude-spend's role table)
+const roleName = k => SP_ROLE[k] || k;
+const SP_WINS = [['today', 'Today'], ['week', 'This week'], ['month', 'This month']];
+let SP_WIN = 'today';
+const usd = n => '$' + Math.round(n || 0).toLocaleString('en-US');
+const share = (n, d) => d > 0 ? Math.round(100 * n / d) + '%' : '0%';
+function modelName(m){
+  const x = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(m || '');
+  return x ? x[1][0].toUpperCase() + x[1].slice(1) + ' ' + x[2] + (x[3] ? '.' + x[3] : '') : (m || 'unknown');
+}
+function spTile(label, w, extra){
+  return h('div', {class: 'sp-kp'}, h('span', {class: 'kp-l'}, label), h('span', {class: 'kp-v num'}, usd(w.usd)),
+    h('span', {class: 'sp-sub'}, usd(w.usd_ex_advisor) + ' without advisor'), extra || null);
+}
+function spMonthMeter(){
+  const m = SP.month || {}, lim = m.limit;
+  if (!lim) return h('span', {class: 'sp-sub'}, 'On pace for ' + usd(m.projected) + ' by month end');
+  const over = m.projected > lim, scale = Math.max(lim, m.projected) || 1;
+  const tick = h('span', {class: 'sp-tick', title: 'Month-end pace ' + usd(m.projected)}); tick.style.left = pct(m.projected, scale) + '%';
+  const limTick = over ? h('span', {class: 'sp-lim'}) : null; if (limTick) limTick.style.left = pct(lim, scale) + '%';
+  return h('div', {class: 'sp-meter' + (over ? ' is-over' : '')},
+    h('div', {class: 'sp-trk', role: 'img', 'aria-label': usd(m.mtd) + ' of ' + usd(lim) + ', on pace for ' + usd(m.projected)},
+      fill('sp-fill', pct(m.mtd, scale)), tick, limTick),
+    h('span', {class: 'sp-sub'}, h('b', {}, usd(m.mtd) + ' of ' + usd(lim)), ' on the plan screen · on pace for ',
+      h('b', {class: over ? 'sp-over' : null}, usd(m.projected)), ' by ' + md(SP.today.slice(0, 8) + String(m.days).padStart(2, '0'))));
+}
+function spDaily(data, Wd){
+  return vbars({labels: data.map(x => x.date), series: [{values: data.map(x => x.usd), cls: 'th-bar'}], H: 150, pl: 40, minBw: 4, maxBw: 26, pad: 4,
+    now: 'is-now', top: true, fmt: usd, aria: 'Spend per day this month',
+    tip: i => longDay(data[i].date) + ': ' + usd(data[i].usd) + ' (' + usd(data[i].usd_ex_advisor) + ' without advisor)',
+    xLabel: i => i % 7 === 0 && i !== data.length - 1}, Wd);
+}
+function spBars(rows, label, total){
+  const mx = Math.max(1, ...rows.map(r => r.usd));
+  if (!rows.length) return empty('Nothing spent yet.');
+  return h('div', {class: 'sp-bars', role: 'list', 'aria-label': label}, rows.map(r => h('div', {class: 'sp-row', role: 'listitem', 'data-tip': r.name + ': ' + usd(r.usd) + ', ' + share(r.usd, total)},
+    h('span', {class: 'sp-name'}, r.name), h('div', {class: 'trk'}, fill('fill', pct(r.usd, mx))),
+    h('span', {class: 'sp-v num'}, h('b', {}, usd(r.usd)), ' ' + share(r.usd, total)))));
+}
+function spBreakdowns(){
+  const w = SP.windows[SP_WIN];
+  return [h('div', {class: 'sp-card'}, h('h3', {}, 'By model'), spBars(w.by_model.map(x => ({name: modelName(x.key), usd: x.usd})), 'Spend by model', w.usd)),
+    h('div', {class: 'sp-card'}, h('h3', {}, 'By agent type'), spBars(w.by_role.map(x => ({name: roleName(x.key), usd: x.usd})), 'Spend by agent type', w.usd))];
+}
+function spToggle(box){
+  return h('div', {class: 'segd', role: 'group', 'aria-label': 'Window'}, SP_WINS.map(([k, label]) => h('button', {type: 'button', 'aria-pressed': SP_WIN === k ? 'true' : 'false',
+    onclick: e => { SP_WIN = k; box.replaceChildren(...spBreakdowns()); e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); }}, label)));
+}
+function spStats(){
+  const t = SP.windows.today, mo = SP.windows.month, runUsd = (t.avg_run || []).reduce((a, x) => a + x.usd * x.runs, 0);
+  const runs = SP.runs_today || 0, top = (t.by_role || []).find(x => x.key !== 'advisor');
+  const stat = (v, l, tip) => h('div', {class: 'sp-stat', title: tip || null}, h('b', {class: 'num'}, v), h('span', {}, l));
+  return h('div', {class: 'sp-stats'},
+    stat(Math.round(100 * (SP.shares.cache_read || 0)) + '%', 'of this month went to cache re-reading', 'Re-reading earlier context that was already cached'),
+    stat(String(runs), 'agent runs today' + (runs ? ', about ' + usd(runUsd / runs) + ' each' : '')),
+    stat(share(mo.advisor_usd, mo.usd), 'of this month was advisor calls', 'Advisor calls are not on the plan screen'),
+    top ? stat(roleName(top.key), 'costliest agent type today, ' + usd(top.usd)) : null);
+}
+function spTop(){
+  const rows = SP.top_runs || [];
+  return h('div', {class: 'sp-card'}, h('h3', {}, 'Costliest agent runs today'),
+    rows.length ? h('ol', {class: 'sp-top'}, rows.map(r => h('li', {}, h('span', {class: 'sp-name'}, roleName(r.role),
+      h('span', {class: 'muted'}, ' · ' + modelName(r.model) + (r.start ? ' · ' + r.start : ''))), h('b', {class: 'num'}, usd(r.usd))))) : empty('No agent runs yet today.'));
+}
+function spendTab(){
+  if (!SP || !SP.windows) return empty('No spend data on this machine.');
+  const w = SP.windows, box = h('div', {class: 'sp-two even'}, spBreakdowns());
+  return h('div', {class: 'spend', id: 'spend'},
+    h('div', {class: 'sp-head'}, h('span', {class: 'muted'}, 'Claude Code · updated ' + clock(SP.generated_at))),
+    h('div', {class: 'sp-tiles'}, spTile('Today', w.today), spTile('This week', w.week), spTile('This month', w.month, spMonthMeter())),
+    h('div', {class: 'sp-two'}, h('div', {class: 'sp-card'}, h('h3', {}, 'Per day this month'), chart('spend-daily', spDaily, SP.daily || [])), spTop()),
+    h('div', {class: 'sp-bar-head'}, h('h3', {}, 'Where it went'), spToggle(box)), box,
+    spStats(),
+    h('p', {class: 'sp-note'}, "Estimate from this machine's transcripts at list prices. Plan screen excludes advisor calls."));
 }
 
 // ---------- list pages (every header count opens one) ----------
@@ -340,7 +420,7 @@ function projectPage(id){
   return subpage(p.name, null, head, h('div', {class: 'two'}, h('div', {class: 'col'}, left), h('div', {class: 'col'}, right)));
 }
 
-// ---------- GitHub stats page ----------
+// ---------- Stats page, PRs tab (GitHub feeds and eng-stats) ----------
 let CHARTS = [];
 function chart(name, draw, data){ const el = h('div', {class: 'chart', 'data-chart': name}); CHARTS.push({el, draw, data, w: 0}); return el; }
 function drawCharts(force){
@@ -361,24 +441,36 @@ function spark(values){
     s('circle', {class: 'sp-d', cx: L[0].toFixed(1), cy: L[1].toFixed(1), r: 3.5}));
   return svg;
 }
-// Merged per week: gridlines at 0, half and max, every third week labeled, the current week highlighted.
-function colBars(data, Wd){
-  const v = data.values, labels = data.labels, H = 190, pl = 28, pr = 6, pt = 18, pb = 22, iw = Wd - pl - pr, ih = H - pt - pb;
-  const mx = niceMax(Math.max(1, ...v)), n = v.length || 1, slot = iw / n, bw = Math.max(6, Math.min(40, slot - 8));
-  const svg = s('svg', {class: 'th-svg', viewBox: `0 0 ${Wd} ${H}`, width: Wd, height: H, role: 'img', 'aria-label': data.aria});
+// One vertical bar chart for every weekly or daily series on the Stats page: gridlines at 0, half and max, rounded
+// bars (one per series, side by side), a hover target and tooltip per slot, and optional x and top labels.
+// o: {labels, series: [{values, cls}], H, pl, minBw (default 6), maxBw, pad, fmt, tip(i), xLabel(i), xText(i), now (class for the last slot), top}
+function vbars(o, Wd){
+  const H = o.H || 190, pl = o.pl || 28, pr = 6, pt = 18, pb = 22, iw = Wd - pl - pr, ih = H - pt - pb, fmt = o.fmt || String;
+  const n = o.labels.length || 1, k = o.series.length, slot = iw / n, gap = 2;
+  const mx = niceMax(Math.max(1, ...o.series.flatMap(x => x.values.map(v => v || 0))));
+  const bw = Math.max(o.minBw || 6, Math.min(o.maxBw || 40, (slot - (o.pad ?? 8) - gap * (k - 1)) / k));
+  const svg = s('svg', {class: 'th-svg', viewBox: `0 0 ${Wd} ${H}`, width: Wd, height: H, role: 'img', 'aria-label': o.aria});
   for (const t of [0, mx / 2, mx]) {
     const y = pt + ih - ih * t / mx;
-    svg.append(s('line', {class: 'th-grid', x1: pl, x2: Wd - pr, y1: y, y2: y}), s('text', {class: 'th-axis', x: pl - 6, y: y + 4, 'text-anchor': 'end'}, String(t)));
+    svg.append(s('line', {class: 'th-grid', x1: pl, x2: Wd - pr, y1: y, y2: y}), s('text', {class: 'th-axis', x: pl - 6, y: y + 4, 'text-anchor': 'end'}, fmt(t)));
   }
-  v.forEach((x, i) => {
-    const bh = ih * x / mx, X = pl + i * slot + (slot - bw) / 2, Y = pt + ih - bh, r = Math.min(4, bh, bw / 2), last = i === n - 1;
-    const tip = 'Week of ' + md(labels[i]) + ': ' + x + ' merged';
-    if (bh > 0) svg.append(s('path', {class: 'th-bar' + (last ? ' is-now' : ''), d: `M${X},${pt + ih}V${Y + r}Q${X},${Y} ${X + r},${Y}H${X + bw - r}Q${X + bw},${Y} ${X + bw},${Y + r}V${pt + ih}Z`}));
+  o.labels.forEach((l, i) => {
+    const last = i === n - 1, x0 = pl + i * slot + (slot - k * bw - gap * (k - 1)) / 2;
+    o.series.forEach((ser, si) => {
+      const v = ser.values[i] || 0, bh = ih * v / mx, X = x0 + si * (bw + gap), Y = pt + ih - bh, r = Math.min(o.r || 4, bh, bw / 2);
+      if (bh > 0) svg.append(s('path', {class: ser.cls + (last && o.now ? ' ' + o.now : ''), d: `M${X},${pt + ih}V${Y + r}Q${X},${Y} ${X + r},${Y}H${X + bw - r}Q${X + bw},${Y} ${X + bw},${Y + r}V${pt + ih}Z`}));
+      if (last && o.top) svg.append(s('text', {class: 'th-val', x: X + bw / 2, y: Y - 5, 'text-anchor': 'middle'}, fmt(v)));
+    });
+    const tip = o.tip(i);
     svg.append(s('rect', {class: 'th-hit', x: pl + i * slot, y: pt, width: slot, height: ih, 'data-tip': tip}, s('title', {}, tip)));
-    if (i % 3 === 0) svg.append(s('text', {class: 'th-axis', x: X + bw / 2, y: H - 5, 'text-anchor': 'middle'}, md(labels[i])));
-    if (last) svg.append(s('text', {class: 'th-val', x: X + bw / 2, y: Y - 5, 'text-anchor': 'middle'}, String(x)));
+    if (o.xLabel(i)) svg.append(s('text', {class: 'th-axis', x: pl + i * slot + slot / 2, y: H - 5, 'text-anchor': 'middle'}, md(l)));
   });
   return svg;
+}
+// Merged per week: every third week labeled, the current week highlighted.
+function colBars(data, Wd){
+  return vbars({labels: data.labels, series: [{values: data.values, cls: 'th-bar'}], now: 'is-now', top: true, aria: data.aria,
+    tip: i => 'Week of ' + md(data.labels[i]) + ': ' + data.values[i] + ' merged', xLabel: i => i % 3 === 0}, Wd);
 }
 function fill(cls, width){ const e = h('div', {class: cls}); e.style.width = width + '%'; return e; }
 function rowBars(rows){
@@ -432,8 +524,17 @@ function ghChoice(arg){
   if (!GROUPS[c.group]) c.group = GROUPS.me || !GROUPS.team ? 'me' : 'team';
   return c;
 }
+// Stats page tabs: PRs (#github, #github-me-30 ...), Tickets (#github-tickets), Spend (#github-spend). A tab whose
+// data is missing is left out.
+function statsTabs(on){
+  const tabs = [{key: 'prs', label: 'PRs', href: '#github'}, JI ? {key: 'tickets', label: 'Tickets', href: '#github-tickets'} : null,
+    SP ? {key: 'spend', label: 'Spend', href: '#github-spend'} : null].filter(Boolean);
+  return tabs.length > 1 ? h('div', {class: 'st-tabs'}, segmented('Stats', tabs.map(t => ({label: t.label, href: t.href, on: t.key === on})))) : null;
+}
 function githubPage(arg){
   CHARTS = [];
+  if (arg === 'tickets' && JI) return subpage('Stats', 'Tickets', statsTabs('tickets'), ticketsTab());
+  if (arg === 'spend' && SP) return subpage('Stats', 'Spend', statsTabs('spend'), spendTab());
   const c = ghChoice(arg);
   const ghOld = F.feed_note && (F.feed_note.sources || []).indexOf('github') >= 0;
   const owed = (GHF.review_requests || []);
@@ -446,7 +547,7 @@ function githubPage(arg){
       meta: [h('span', {class: 'when'}, [r.author, ((r.additions || 0) + (r.deletions || 0)) + ' lines', ago != null ? (ago > 0 ? 'asked ' + ago + 'd ago' : 'asked today') : null].filter(Boolean).join(' · '))]});
   })) : empty('No reviews waiting on you.'));
   const top = [ghOld ? h('p', {class: 'feed-note'}, F.feed_note.text + '. The pipeline and reviews may be behind.') : null, h('div', {class: 'two'}, pipeline, reviews)];
-  if (!HAS_STATS) return subpage('GitHub stats', null, top, section({title: 'Stats'}, empty('Stats are not ready: ' + ((ST && ST.error) || 'no data') + '. Run eng-stats doctor.')));
+  if (!HAS_STATS) return subpage('Stats', 'PRs', statsTabs('prs'), top, section({title: 'Stats'}, empty('Stats are not ready: ' + ((ST && ST.error) || 'no data') + '. Run eng-stats doctor.')));
   const g = GROUPS[c.group] || {}, wk = g.weekly || {}, w = (g.windows || {})[c.win] || {};
   const noTeam = !GROUPS.team;
   const toggles = h('div', {class: 'gh-tg'},
@@ -455,15 +556,18 @@ function githubPage(arg){
   const k = (label, val, unit, series) => h('div', {class: 'kp'}, h('span', {class: 'kp-l'}, label),
     h('span', {class: 'kp-v num' + (val === 'n/a' ? ' muted' : '')}, val, unit ? h('em', {}, unit) : null), spark(series));
   const f = fmtH((w.ttfr_h || {}).median), m = fmtH((w.ttm_h || {}).median);
-  const kpis = h('div', {class: 'kp-row'}, k('PRs merged', w.merged == null ? 'n/a' : w.merged, '', wk.merged), k('Reviews given', w.reviews_given == null ? 'n/a' : w.reviews_given, '', wk.given),
+  const kpis = h('div', {class: 'kp-row six'}, k('PRs opened', w.opened == null ? 'n/a' : w.opened, '', wk.opened), k('PRs merged', w.merged == null ? 'n/a' : w.merged, '', wk.merged),
+    k('Open now', g.open_now == null ? 'n/a' : g.open_now, '', null), k('Reviews given', w.reviews_given == null ? 'n/a' : w.reviews_given, '', wk.given),
     k('Time to first review', f[0], f[1], wk.ttfr_h), k('Time to merge', m[0], m[1], wk.ttm_h));
   const vals = wk.merged || [], labels = wk.weeks || [], given = w.reviews_given || 0, recv = w.reviews_received || 0;
-  const who = c.group === 'team' ? 'Team' : 'Me';
+  const who = c.group === 'team' ? 'Team' : 'Me', opened = wk.opened;
   const thru = section({title: 'Throughput', aside: who + ', last ' + c.win + ' days'}, h('div', {class: 'th-grid2'},
-    h('div', {}, h('p', {class: 'th-sub'}, 'PRs merged per week, last ' + vals.length + ' weeks'),
-      chart('weekly', colBars, {values: vals, labels, aria: 'PRs merged per week: ' + vals.join(', ')}),
+    h('div', {}, h('p', {class: 'th-sub'}, (opened ? 'PRs opened and merged' : 'PRs merged') + ' per week, last ' + vals.length + ' weeks'),
+      opened ? [pairLegend('Opened', 'Merged'), chart('weekly', pairBars, {labels, a: opened, b: vals, an: 'opened', bn: 'merged', aria: 'PRs opened per week: ' + opened.join(', ') + '; merged: ' + vals.join(', ')})]
+        : chart('weekly', colBars, {values: vals, labels, aria: 'PRs merged per week: ' + vals.join(', ')}),
       h('details', {class: 'th-tbl'}, h('summary', {}, 'Show as table'), h('div', {class: 'th-x'}, h('table', {},
-        h('tr', {}, h('th', {}, 'Week of'), labels.map(l => h('th', {}, md(l)))), h('tr', {}, h('td', {}, 'Merged'), vals.map(v => h('td', {}, v))))))),
+        h('tr', {}, h('th', {}, 'Week of'), labels.map(l => h('th', {}, md(l)))), opened ? h('tr', {}, h('td', {}, 'Opened'), opened.map(v => h('td', {}, v))) : null,
+        h('tr', {}, h('td', {}, 'Merged'), vals.map(v => h('td', {}, v))))))),
     h('div', {}, h('p', {class: 'th-sub'}, 'Review load'),
       rowBars([{label: 'Given', n: given, cls: 'is-c1'}, {label: 'Received', n: recv, cls: 'is-c2'}]),
       recv > 0 ? h('div', {class: 'th-ratio'}, h('b', {class: 'num'}, (given / recv).toFixed(1) + 'x'), ' given for each received') : null)));
@@ -474,12 +578,49 @@ function githubPage(arg){
   const cov = ST.coverage || {}, org = ST.org || C.github_org;
   const q = org && cov.from && cov.to ? 'https://github.com/search?type=pullrequests&q=' + encodeURIComponent('org:' + org + ' is:pr updated:' + cov.from + '..' + cov.to) : null;
   const note = ST.ok === false ? h('p', {class: 'feed-note'}, 'Stats did not refresh: ' + (ST.error || 'unknown error') + ' (data to ' + (cov.to || '?') + ')') : null;
-  return subpage('GitHub stats', null, top, h('div', {class: 'gh-bar'}, toggles), note, kpis, thru,
+  return subpage('Stats', 'PRs', statsTabs('prs'), top, h('div', {class: 'gh-bar'}, toggles), note, kpis, thru,
     h('div', {class: 'two'}, section({title: 'Turnaround', aside: who + ', last ' + c.win + ' days'}, turn),
       onlyOther ? null : section({title: 'By repo group', aside: plural(w.merged || 0, 'PR') + ' merged'}, stackBar(groups))),
     h('p', {class: 'muted small'}, 'Excluded: ' + plural((ST.excluded || {}).bot_prs || 0, 'bot PR') + '. Lines of code: off. ',
       q ? xa(q, {}, 'Data from ' + cov.from + ' to ' + cov.to) : 'Data from ' + (cov.from || '?') + ' to ' + (cov.to || '?'), '.',
       cov.truncated_windows > 0 ? " Some busy hours hit GitHub's search cap; counts may be a little low." : null));
+}
+
+// Two series per week (opened and merged, created and closed): side-by-side bars, a legend above, one tooltip per week.
+function pairLegend(a, b){
+  const sw = c => { const x = h('i', {class: 'sk-sw'}); x.style.background = c; return x; };
+  return h('div', {class: 'legend pair-legend'}, h('span', {}, sw('var(--chart-2)'), a), h('span', {}, sw('var(--chart-1)'), b));
+}
+function pairBars(data, Wd){
+  const a = data.a || [], b = data.b || [];
+  return vbars({labels: data.labels || [], series: [{values: a, cls: 'pb-a'}, {values: b, cls: 'pb-b'}], minBw: 3, maxBw: 16, r: 3, aria: data.aria,
+    tip: i => 'Week of ' + md(data.labels[i]) + ': ' + (a[i] || 0) + ' ' + data.an + ', ' + (b[i] || 0) + ' ' + data.bn, xLabel: i => i % 3 === 0}, Wd);
+}
+
+// ---------- Stats page, Tickets tab (feeds/jira.json: your own tickets, counts only) ----------
+const JI = D.jira && (D.jira.weeks || []).length ? D.jira : null;
+function ticketsTab(){
+  const j = JI, sum = v => (v || []).reduce((x, y) => x + y, 0), open = j.open_by_status || {};
+  const openN = Object.values(open).reduce((x, y) => x + y, 0), cy = j.cycle_h || {}, ct = fmtH(cy.median);
+  const k = (label, val, unit, series, sub) => h('div', {class: 'kp'}, h('span', {class: 'kp-l'}, label),
+    h('span', {class: 'kp-v num'}, val, unit ? h('em', {}, unit) : null), series ? spark(series) : h('span', {class: 'kp-sub'}, sub || ''));
+  const kpis = h('div', {class: 'kp-row'}, k('Closed', sum(j.closed), ' in ' + j.weeks.length + ' wk', j.closed), k('Created', sum(j.created), ' in ' + j.weeks.length + ' wk', j.created),
+    k('Open now', openN, '', null, (open['In Progress'] || 0) + ' in progress, ' + (open['Review'] || 0) + ' in review'),
+    k('Start to done', ct[0], ct[1] ? ct[1].replace(' median', '') : '', null, 'median, p90 ' + fmtH(cy.p90).join('').replace(' median', '')));
+  const flow = section({title: 'Created vs closed', aside: 'per week, last ' + j.weeks.length + ' weeks'}, pairLegend('Created', 'Closed'),
+    chart('tickets', pairBars, {labels: j.weeks, a: j.created, b: j.closed, an: 'created', bn: 'closed', aria: 'Tickets created per week: ' + j.created.join(', ') + '; closed: ' + j.closed.join(', ')}));
+  const spMax = Math.max(1, ...(j.sprints || []).map(x => x.closed));
+  const vel = section({title: 'Velocity by sprint', aside: 'tickets closed'}, (j.sprints || []).length ? [
+    h('div', {class: 'legend'}, h('span', {}, h('i', {class: 'sk-sw vs-in'}), 'In the sprint'), h('span', {}, h('i', {class: 'sk-sw vs-all'}), 'Closed while it ran')),
+    h('div', {class: 'th-load'}, j.sprints.map(x => h('div', {class: 'th-row vs-row', 'data-tip': x.name + ': ' + x.closed + ' closed while it ran, ' + x.in_sprint + ' in the sprint'},
+      h('span', {}, x.name, h('span', {class: 'muted'}, ' ' + md(x.start) + (x.active ? ', so far' : ''))),
+      h('div', {class: 'trk'}, fill('fill vs-all', pct(x.closed, spMax)), fill('fill vs-in', pct(x.in_sprint, spMax))),
+      h('span', {class: 'th-n num'}, h('b', {}, x.closed), ' · ' + x.in_sprint + ' in sprint'))))] : empty('No sprints in this window.'));
+  const status = section({title: 'Open now by status', n: openN}, openN ? stackBar(open) : empty('Nothing open.'));
+  return [kpis, flow, h('div', {class: 'two'}, vel, status),
+    h('p', {class: 'muted small'}, 'Your tickets in ' + (j.project || 'the project') + '. Closed means Done; canceled tickets are left out. Story points are not filled in, so velocity counts tickets. ',
+      'Start to done runs from the first move out of To Do to Done' + (cy.straight_to_done ? '; ' + plural(cy.straight_to_done, 'ticket') + ' went straight to Done and ' + (cy.straight_to_done === 1 ? 'is' : 'are') + ' left out' : '') + '. ',
+      'As of ' + longDay((j.generated_at || '').slice(0, 10)) + '.')];
 }
 
 // ---------- router ----------
