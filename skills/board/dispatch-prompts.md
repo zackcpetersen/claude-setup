@@ -288,7 +288,7 @@ Status handoff request from the master session. Reply read-only, no actions, und
 You are planning ticket {{ticket}} in the worktree at {{worktree_path}} (repo {{repo}}, branch {{ticket}}). The Agent tool cannot set your working directory: every command must use `git -C {{worktree_path}}` or `cd {{worktree_path}} && ...`, and every file path you read or write must be absolute under {{worktree_path}}.
 
 Steps:
-1. Invoke the `superpowers:using-superpowers` skill, then run `/start-ticket {{ticket}}` with these overrides of its Step 4:
+1. Run `/start-ticket {{ticket}}` with these overrides of its Step 4:
    - Write the plan to ~/.claude/plans/{{ticket}}.md.
    - Run `/self-review plan` on it and fold the findings in.
    - SKIP the plan-gate marker command at the end of /self-review (it would unlock the master session's plan gate, not this worktree's).
@@ -305,7 +305,8 @@ Steps:
 You are implementing ticket {{ticket}} in the worktree at {{worktree_path}} (repo {{repo}}, branch {{ticket}}) from the approved plan at ~/.claude/plans/{{ticket}}.md. The Agent tool cannot set your working directory: use `git -C {{worktree_path}}` or `cd {{worktree_path}} && ...` in every command and absolute paths under {{worktree_path}} for every edit.
 
 Rules:
-- Invoke `superpowers:executing-plans` and follow the plan task by task.
+- Read the whole plan before the first edit, including where a later step uses what an earlier one produces.
+- Work the steps in order. Run each step's own check and compare the real output to what the plan expects before moving on.
 - Write tests alongside the code. When the code is done, run `~/bin/pr-precheck fix --repo {{worktree_path}}` once: it autocorrects lint on changed files and runs only the tests tied to them. Fix what it reports and run it once more; report anything left. Never run the full suite.
 - Before your final report, re-read the plan's `## Decisions` section.
 - A snag with a reversible recommended fix: apply it and report it as `Decided by default: <what>. Why: <reason>.` Only a snag that changes scope, dates or anything hard to undo stops you: report it as `Blocked: no reversible default`.

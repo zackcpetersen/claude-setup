@@ -72,7 +72,6 @@ Stages: planning / plan-review / awaiting-approval / implementing / code-review 
 Example row: `| PR 123 review | reviewer name | 2026-01-05 | 2026-01-08 |`. Nudge due = since + 3 business days. Nudges are drafts, never sent directly.
 
 ## Decided by default
-- [ ] Seen (one tick for the whole list below; nothing waits on it)
 - <key>: <what was decided>. Why: <the reason>. <link> (<HH:MMZ>)
 Choices the session made without asking (written only with `Decided by default digest: on`), most important first: risky, unusual or easy-to-miss entries (`priority high` events) at the top, routine ones below. Two plain sentences each, for a non-expert. Unseen lines carry to the next day with `(since YYYY-MM-DD)`. Empty when nothing was decided.
 
@@ -171,7 +170,7 @@ Keyed by ticket. Rows persist across syncs and rollovers until stage is done. Su
 - <memory file>: <what is wrong> -> <proposed fix>. Applied only after the user says yes.
 
 ## Decided by default, seen
-- <YYYY-MM-DD>: <the entries the user marked seen, moved here from the row; kept for the day, then dropped>
+- <YYYY-MM-DD>: <the entries the session marked seen after asking the user, moved here from the row; kept for the day, then dropped>
 
 ## Open questions for the user (not yet asked)
 - <project or ticket>: <question> | category: <ask-log category> | options: <a> / <b> | recommended: <x> | source: <agent or sync, HH:MMZ>   (asked in grouped batches of up to four; removed once answered and recorded as a Decision)
