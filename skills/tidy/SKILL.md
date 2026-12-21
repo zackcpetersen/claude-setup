@@ -19,7 +19,7 @@ Without tidy config (`~/.claude/config/tidy.md` or a `### Tidy` section in CLAUD
 |---|---|---|
 | `daily` | Every board wrap | Tier 1 only: merged worktrees and branches, finished processes and agents, empty plan and handoff files, old poll events. One line out unless something needs the user |
 | `stale` | Every rollover, after today's row exists | Flags old board lines and old local items (plans, handoffs, memories) into the board's Open questions queue. One line out |
-| `weekly` | Wrap when the scan says `weekly_today` or `weekly_due` (it reads the real date, never assume the weekday), or rollover's answer was "at wrap"; `/tidy weekly` or `/board tidy` any time | Everything: Tier 1 without asking, one question per Tier 2 category, the report-only list, Loose ends review, standing-yes proposals |
+| `weekly` | Wrap when the scan says `weekly_today` or `weekly_due` (it reads the real date, never assume the weekday), or rollover's answer was "at wrap"; `/tidy weekly` or `/board tidy` any time | Everything: Tier 1 without asking, one question per Tier 2 category, the report-only list, Loose ends review, standing-yes proposals, the setup repo's prompt audit |
 
 Every mode takes `--dry-run`: run `scan --no-fetch` and `apply --dry-run`, print the report, change nothing and write no state. `stale` mode never fetches.
 
@@ -31,7 +31,8 @@ Steps for any mode:
 4. Pipe the Tier 1 findings, as a JSON list, to `~/bin/tidy apply --mode <mode>`. No question. Never pipe the scan output itself: `apply` refuses anything but a list.
 5. Tier 2: one grouped question per category (below). On a yes, add `"approved": true` to exactly the approved findings and pipe them as a JSON list to `apply`. `apply` refuses any Tier 2 item without that marker.
 6. Weekly only, when `~/bin/ask-log` exists: run `~/bin/ask-log report`. Each `PROPOSE <category>` line (3 or more answers in a row took the recommended option) becomes one question in the same grouped batch: "Make `<category>` a standing yes: apply the recommended option, log it as Decided by default, stop asking? (Recommended) / Keep asking". On a yes, for `ship-it`, `merge` or `plan-approval` set the matching config line to `on` (board `Ship-it standing yes` or `Plan auto-start`, watch `Merge standing yes`), so their built-in checks still apply; for any other category write the rule where the user keeps standing rules (their CLAUDE.md or the board config's `#### Standing yeses`). Then `~/bin/ask-log decide --category <c> --status adopted`; on a no, `--status declined` (the count starts again). Categories the script marks `KEEP-ASKING` are never proposed.
-7. Print the report (shape below) and append it to the day's handoff.
+7. Weekly only, and skipped under `--dry-run`: audit the setup repo's instruction files. Find the repo from this skill's own link: `readlink ~/.claude/skills/tidy` gives `<repo>/skills/tidy`, so go up two folders and confirm `install.sh` is there. If the link or `install.sh` is missing, skip this step. Take `state.last_weekly` from the step 1 scan output, since `apply` has rewritten it by now. Run the audit only when `git -C <repo> log --since "<last_weekly> 00:00"` lists a commit, or when `last_weekly` is missing. (A bare date in `--since` is read at the current clock time, so keep the `00:00`.) Then dispatch one background agent (`general-purpose`, `model: opus`) to run `/claude-api prompt-audit <repo>`, write its report to `~/.claude/tidy/prompt-audit.md` (replacing last week's), and return the finding counts and the report path. It changes no file in the repo: fixes go through a normal PR. The weekly report gets one `Prompt audit:` line with those counts and the path, or `running` if the agent has not returned when the report prints; when it returns later, give its line in chat and append it to the day's handoff. If `/claude-api prompt-audit` is not available, the line reads `Prompt audit: skipped (no audit skill)`. When the repo is not found or had no commit since the last weekly run, the report has no `Prompt audit:` line.
+8. Print the report (shape below) and append it to the day's handoff.
 
 ## Merged, defined once
 
@@ -90,6 +91,7 @@ Archived: 7 handoffs (to archive/2026-10), 2 plans
 Questions: gone branches (21), finished-work memories (3), old board lines (7), Loose ends (2), permission rules (list), standing yeses (1: review-finding)
 Left alone: 3 dirty mains (app, web, api), listed since 2026-10-30
 Skipped (changed since scan): 0
+Prompt audit: 0 high, 2 medium, 5 low (~/.claude/tidy/prompt-audit.md)
 Log: ~/.claude/tidy/log.jsonl (each line has a restore command)
 ```
 

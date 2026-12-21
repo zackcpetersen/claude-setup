@@ -35,6 +35,7 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `plugins/new-day/` | `new-day` plugin - nudges every prompt until `daily-auth` has run today | `/plugin install`, see section 4 |
 | `claude-md/CLAUDE.md.template` | Generic user-level Claude Code preferences | copied to `~/.claude/CLAUDE.md` if absent |
 | `claude-md/MANIFESTO.md` | "The Ten Laws" design-philosophy template to drop into any repo | copy into a repo by hand, fill in the examples |
+| `CLAUDE.md` | Rules for changing this repo itself (prompt audits, the hygiene test in `bin/tests/`) | not installed |
 | `install.sh` | Does the linking/copying above | - |
 | `update.sh` | Pulls, re-runs `install.sh`, and prints what needs per-machine action since your last sync | run after the nudge, see "Updating an existing machine" |
 
@@ -509,7 +510,7 @@ For the plugins, open a fresh session and check:
 - `/plugin list` shows `model-discipline`, `plan-gate` and `new-day` enabled, and the session's context includes the model-discipline rules block.
 - On a session running the expensive model, an `Agent` dispatch with no `model` is denied with the guard's message; `model: "sonnet"` goes through.
 - `bash plugins/model-discipline/tests/agent-model-guard.test.sh` prints `5/5 passed.`
-- `bash plugins/model-discipline/tests/agent-rules-append.test.sh` prints `6/6 passed.`
+- `bash plugins/model-discipline/tests/agent-rules-append.test.sh` prints `8/8 passed.`
 - `ExitPlanMode` without a review is denied with the plan-gate message; after `/self-review` it goes through once.
 - `bash plugins/plan-gate/tests/plan-gate.test.sh` prints `6/6 passed.`
 - `bash plugins/new-day/tests/new-day-check.test.sh` prints `9/9 passed.`
