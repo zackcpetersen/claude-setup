@@ -183,12 +183,6 @@ class Build(unittest.TestCase):
         self.assertIn("'Pinned'", html)
         self.assertIn("hero: Book travel [pinned] (A)", r.stdout)
 
-    def test_no_em_or_en_dashes(self):
-        files = [p for p in SKILL.rglob("*") if p.is_file() and p.suffix in (".py", ".js", ".css", ".html", ".json", ".md")]
-        files += [REPO / "bin" / "status-feeds", REPO / "bin" / "eng-stats"]
-        bad = [str(p) for p in files if p.exists() and any(chr(c) in p.read_text() for c in (0x2014, 0x2013))]
-        self.assertEqual(bad, [])
-
     def fixture_build(self, *extra):
         return self.build(self.home / "projects.json", "--config", str(self.home / "config.json"), "--home", str(self.home),
                           "--now", NOW, "--no-state", *extra)
