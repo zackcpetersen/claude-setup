@@ -87,9 +87,9 @@ if [[ -n "$moved" ]]; then
   echo
 fi
 
-if ! grep -q '"advisorModel"' "$HOME/.claude/settings.json" 2>/dev/null; then
-  echo "== Advisor model is not set =="
-  echo "  -> add \"advisorModel\": \"fable\" to ~/.claude/settings.json, or run /advisor fable once (see SETUP.md, Advisor model)"
+if grep -q '"advisorModel"' "$HOME/.claude/settings.json" 2>/dev/null; then
+  echo "== Advisor model is still set =="
+  echo "  -> remove the \"advisorModel\" line from ~/.claude/settings.json (the advisor setting is being deprecated; see SETUP.md, Advisor model)"
   echo
 fi
 

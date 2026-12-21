@@ -159,10 +159,15 @@ than 6 months.
   the same way as the `board-event` entry, and copy the Token savers
   block into `~/.claude/config/board.md` if you want non-default values.
 
-- 2026-11-23: Fable is now the advisor model by default. Per machine:
+- 2026-12-21: The advisor model is removed from this setup (Anthropic is
+  deprecating it). Per machine: remove `"advisorModel"` from
+  `~/.claude/settings.json` if present. update.sh now prints a reminder
+  while the key is still there.
+
+- 2026-11-23: Fable was made the advisor model by default (history only,
+  now removed, see 2026-12-21 above). Per machine at the time:
   add `"advisorModel": "fable"` to `~/.claude/settings.json`, or run
-  `/advisor fable` once (see "Advisor model" in section 4). update.sh
-  prints a hint when the key is missing.
+  `/advisor fable` once.
 - 2026-11-23: New `~/bin/board-event`, an append-only event log. The
   board and the status page now update at checkpoints (a sync, the wrap,
   a status ask, or an urgent event) from the log, not on every landed
@@ -397,22 +402,9 @@ Work through these once per machine:
 }
 ```
 
-### Advisor model (Fable, on by default)
+### Advisor model (removed)
 
-The advisor is a stronger model your session can ask for a second opinion. Sub-agents get it too. Turn it on by adding this to `~/.claude/settings.json` (or run `/advisor fable` once, which writes the same key):
-
-```json
-{
-  "advisorModel": "fable"
-}
-```
-
-Things to know:
-
-- **Fable may need a one-time consent.** On plans where Fable bills to usage credits, run `/model fable` once first. Without that, the advisor is silently not applied.
-- **Needs Claude Code v2.1.321 or later** and Fable access. It is not available on Bedrock, Vertex or Foundry.
-- **To turn it off:** `/advisor off`, remove the key, or set `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`. `--advisor <model>` overrides it for one session.
-- Setting `DISABLE_TELEMETRY` breaks it, because the advisor needs feature flags that come over the network.
+The advisor is no longer part of this setup as of 2026-12-21, because Anthropic is deprecating it. If `"advisorModel"` is in `~/.claude/settings.json`, remove that line. update.sh prints a reminder while it is still there.
 
 ### model-discipline plugin (the agent-model-guard hook)
 
