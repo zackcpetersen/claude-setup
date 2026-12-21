@@ -67,7 +67,7 @@ Per-machine files live outside the repo, in `~/.claude/project-status/`:
 
 Every line the page shows is written by an agent into `projects.json` or `inbox.json`. Write it so it reads at a glance:
 
-- Lead with the outcome or the next action: "Nudge Ana: the export file", "DE-12 shipped to prod".
+- Lead with the outcome or the next action: "Nudge Ana: the export file", "PROJ-12 shipped to prod".
 - Short, plain sentences. One fact per line. No jargon where a plain word works.
 - A line that needs the user names one action and a rough time (`effort`, `effort_min`): "Approve the agent" with "2m".
 - Staged work says its position: "chunk 1 of 4", "step 2 of 3", "3 of 10 files". The page draws segments or a bar from it; without one the Running row only says "today".
@@ -139,7 +139,7 @@ The page should never lag the work, but it is rebuilt at checkpoints, not per fa
 3. Say what changed in one line. Do not ask first.
 4. While a publisher or gather agent is working, do not run `job.py` or `add_oneoff.py`. Those agents write the file without the lock, so a change made in that window is lost. Append an event instead; the next checkpoint applies it.
 
-Do this without being asked at every checkpoint: a sync, the wrap, when the user turns to the board, and right away for an event `add` printed as `URGENT`. No publish for a single non-urgent event. Without `~/bin/board-event`, hand the publisher the change in one line, as before. The `board` skill runs it at its checkpoints, and writes the page link as the first line of each daily row's `## Your TODOs`.
+Do this without being asked at every checkpoint: a sync, the wrap, when the user turns to the board, and right away for an event `add` printed as `URGENT`. No publish for a single non-urgent event. Without `~/bin/board-event`, hand the publisher the change in one line. The `board` skill runs it at its checkpoints, and writes the page link as the first line of each daily row's `## Your TODOs`.
 
 ## Inbox
 

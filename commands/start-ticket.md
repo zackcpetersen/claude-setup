@@ -18,6 +18,8 @@ Example: /start-ticket PROJ-123
 
 ## Execution Steps
 
+Running `/start-ticket` is the explicit ask for plan mode that CLAUDE.md's plan-mode rule requires, so enter plan mode first if the session is not in it already. When a dispatch prompt runs this command with its own overrides (for example the board's planner, which names its own plan path and never calls `ExitPlanMode`), follow those overrides instead; a dispatched agent does not enter plan mode.
+
 ### Step 1: Get Ticket Context
 
 In a no-ticket repo (the `No-ticket repos` line of CLAUDE.md), skip this step: take the requirements from the user's request and any files they named, and say "no ticket (no-ticket repo)". A repo matches by the folder name of its main checkout (`basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`), so worktrees match too.

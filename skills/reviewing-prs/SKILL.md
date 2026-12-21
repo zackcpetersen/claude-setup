@@ -15,7 +15,7 @@ The rules for what gets said on a pull request, in either direction. This file h
 | medium | worth fixing, does not block | posted inline as `nit: ` |
 | low | style, wording, nice-to-haves | not posted, listed to the user; the one exception is a one-line fix such as a typo or a wrong default, which goes out as `nit: ` |
 
-Low-priority issues and nice-to-haves are not posted, however tempting. Drop anything an existing review thread already raised. Dependabot: review at low effort, verify by hand that nothing breaks, then approve; merge once the user says so.
+Low-priority issues and nice-to-haves are not posted, however tempting (the table above has the one exception). Drop anything an existing review thread already raised. Dependabot: review at low effort, verify by hand that nothing breaks, then approve; merge once the user says so.
 
 ## Verdict
 
@@ -56,9 +56,8 @@ Low-priority issues and nice-to-haves are not posted, however tempting. Drop any
 | Posting straight from a "post and approve" ask | Show the list first, every time |
 | A review body summarising or praising the PR | Empty body; inline comments carry it |
 | A signature or attribution line on a review | Never. Reviews read as the user's own words |
-| Posting a nice-to-have | Lows are listed to the user, not posted |
+| Posting a nice-to-have | Lows are listed to the user, not posted, except a one-line fix, which goes out as a `nit: ` |
 | A finding stated as fact | Turn it into a question or a suggestion |
-| Dropping a low that is a one-line fix | Post it as a nit |
 | A review ask with a request, CI state, merged PRs or the whole stack explained | `<PR link\|PR> for <what it does>`, ready PRs only |
 | Drafting a GitHub reply as a Slack message | GitHub replies are posted on GitHub |
 | Merging a dependabot PR on your own | Approve, then merge once the user says so (the merge standing yes covers only the user's own PRs) |

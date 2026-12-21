@@ -163,7 +163,7 @@ Keyed by ticket. Rows persist across syncs and rollovers until stage is done. Su
 |---|---|---|---|---|---|
 
 ## Memory corrections to apply
-- <memory file>: <what is wrong> -> <proposed fix>. Applied only after the user says yes.
+- <memory file>: <what is wrong> -> <proposed fix>. The session applies it and reports it in one line.
 
 ## Decided by default, seen
 - <YYYY-MM-DD>: <the entries the session marked seen after asking the user, moved here from the row; kept for the day, then dropped>
