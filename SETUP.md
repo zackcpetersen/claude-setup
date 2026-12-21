@@ -107,6 +107,13 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
+- 2026-12-21: The board's standup is shorter by default: about four
+  plain bullets for Yesterday and four for Today, related work combined
+  by theme, no ticket keys or PR links, and one Waiting on line that
+  names people and blockers. Nothing to do per machine. To keep the
+  older per-topic list with PR links, add `- Standup style: detailed`
+  to `~/.claude/config/board.md`.
+
 - 2026-12-17: Decide by default. The board applies reversible
   recommended choices and lists them under "Decided by default"; new
   `~/bin/ask-log` and `wait-for pr --standing`. Per machine: run

@@ -58,8 +58,8 @@ Needs, per section:
 - drafts-check: user_name, today, slack_user_id, email_address, scratchpad_url
 - source-check: user_name, today, slack_user_id, tracker_site, tracker_mcp_prefix, overdue_deliveries, due_asks
 - tidy-board-check: user_name, today, today_row, projects, carry_flag_days, loose_ends, loose_ends_age
-- standup-builder: user_name, tracker_epics, github_org, prev_rollover_time, projects, prev_done_today, report_files, confirmed_goal, carried_needs_you, blocked_rows
-- standup-refresh: user_name, row_url, github_org, projects
+- standup-builder: user_name, standup_style, tracker_epics, github_org, prev_rollover_time, projects, prev_done_today, report_files, confirmed_goal, carried_needs_you, blocked_rows
+- standup-refresh: user_name, standup_style, row_url, github_org, projects
 - board-writer: user_name, today, mode, row_url, scratchpad_url, board_page, poll_files, writer_inputs
 - Planner, Implementer, Reviewer, PR agent: ticket, worktree_path, repo, plus ticket_url (Reviewer), approval_notes (Implementer), approved_files (PR agent)
 
@@ -78,6 +78,7 @@ Placeholder sources (board config means `~/.claude/config/board.md`, or on older
 | `report_mode`, `trial`, `tracker_gather`, `closeout_check` | config `Gatherer reports` (default `files`), `yes` only for a trial shadow, `Tracker gather` (`delta`), `Tracker close-out check` (`friday`) |
 | peer answers | the Session state block or the previous scratchpad |
 | `oncall` | the `Oncall` line of board config (`yes` or `no`) |
+| `standup_style` | the `Standup style` line of board config (`short` or `detailed`); `short` when missing |
 | `email_mcp_prefix`, `email_address` | the `Email` line of board config; when absent, skip the email gatherer |
 | `slack_user_id`, `slack_channels`, `tracker_project`, `tracker_epics`, `github_org`, `worktree_config`, `worktree_script` | board config |
 | `declined` | the `declined` keys in the watch-slack state file (board config), dropping any older than 7 days; `none` when the file is missing |

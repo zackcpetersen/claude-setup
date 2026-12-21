@@ -33,16 +33,12 @@ One line per delivery (a send, a release, a data drop, a report change) the pers
 
 ## Standup
 **Yesterday**
-- <Topic>: <what was completed since the last standup, short sentences>
+- <Theme>: <what got done, one or two short sentences; about 4 bullets>
 **Today**
-- <Topic>: <a confirmed goal outcome, said plainly>
-- <Topic>: Done: <a finished outcome or other work that landed today, one plain sentence>
-- Waiting on review   (only when one of the user's pull requests waits on review)
-	- <Topic>: <what the change does for a person> (<KEY>, [PR <number>](<url>))
-- Waiting on others   (only when not empty)
-	- <Topic>: <who>, for <what>, since <M-D>
+- <Theme>: <what gets done today, goal outcomes first; about 4 bullets>
+**Waiting on:** <who for what; then the blockers, or No blockers.>
 ### Oncall   (only when the previous row has `oncall:` Done-today lines)
-- <Topic>: <what was done and why it matters>
+- <Theme>: <what was done and why it matters>
 
 # Your view
 
@@ -183,4 +179,4 @@ Keyed by ticket. Rows persist across syncs and rollovers until stage is done. Su
 
 ## Standup section rules
 
-The first block of the row after Your TODOs and Delivered, not confirmed, above Today's goal. Built at rollover by the `standup-builder` prompt in `dispatch-prompts.md`, which holds the format rules (two bold labels, one topic per bullet, at most 8 per label, review waits grouped with their PR links, Today lists every confirmed goal outcome with finished ones as "Done:", and nothing that landed is dropped). Refreshed once before the meeting by `standup-refresh` (standup.md). Sync never rewrites it; a full rewrite of Your view copies an existing Standup back verbatim and never writes the placeholder above. `/board done` appends to Done today only.
+The first block of the row after Your TODOs and Delivered, not confirmed, above Today's goal. Built at rollover by the `standup-builder` prompt in `dispatch-prompts.md`, which holds the format rules and the `Standup style` switch (the shape above is the default, short; `detailed` is the older per-topic list with PR links). Refreshed once before the meeting by `standup-refresh` (standup.md). Sync never rewrites it; a full rewrite of Your view copies an existing Standup back verbatim and never writes the placeholder above. `/board done` appends to Done today only.
