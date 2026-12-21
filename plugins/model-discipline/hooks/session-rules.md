@@ -3,7 +3,7 @@ Reserve the top session model for judgment.
 Tool-heavy loops and browser verification run in subagents, never the main loop.
 Prefer /clear + handoff over repeated /compact; truncate large command output. Full playbook: /model-discipline:playbook.
 
-## Sub-agent rules
+## Working with sub-agents
 - Own environment: unset `VIRTUAL_ENV` and use the worktree's own env, never the main checkout's venv.
 - Batch changes into one push, not a push per fix.
 - Deliver your report once: `DONE: <summary or sha>` or `BLOCKED: <reason>`, by the hand-back tool when you have one, else as your final message. Never also send it with SendMessage.

@@ -14,7 +14,7 @@ Every draft the session created (Slack, email, tracker comment held for approval
 
 Every line written to the row and the scratchpad follows these rules, the same as the `project-status` skill's "Writing style" (the status page inbox mirrors these lines, so its titles stay in style too):
 
-- Lead each line with the outcome or the next action: "Nudge Ana: the export file", "DE-12 shipped to prod".
+- Lead each line with the outcome or the next action: "Nudge Ana: the export file", "PROJ-12 shipped to prod".
 - Short, plain sentences. One fact per line.
 - Each section shows at most 5 lines; put the rest under a toggle titled "N more" (a Notion toggle). Never drop a line to make a section fit.
 - A Needs-you or Your TODOs line names the one action and a rough time: "Approve the agent, 2 min".

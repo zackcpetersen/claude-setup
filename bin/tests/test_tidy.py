@@ -88,7 +88,7 @@ class Base(unittest.TestCase):
 - Handoff folder: ~/handoffs/
 
 ### Work board (`board` skill)
-- Worktree config: `~/bin/.worktree-config.json`; scripts: `~/bin/worktree`, `~/bin/start-ticket`
+- Worktree config: `~/bin/.worktree-config.json`; scripts: `~/bin/worktree`
 - Memory dir: ~/memory/
 
 ### Watches (`watch` skill)

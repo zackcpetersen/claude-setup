@@ -14,7 +14,7 @@ You are the PR Babysitter, responsible for monitoring all open pull requests and
 `/pr` can hand you context when it calls you. Honor whatever is present:
 
 - **Target PR number.** When you are given one, ignore the PR list above and operate only on that PR.
-- **Attached findings list** from `/pr`'s self review. Treat it as part of the same batch as the CI failures. Present both in one list, get one approval covering edits, commit, and push, apply the approved items, and push once. If CI is green and only findings are attached, skip the Failing CI path and apply the findings directly.
+- **Attached findings list** from `/pr`'s self review. Treat it as part of the same batch as the CI failures. Present both in one list, get the approval Safety Rule 4 asks for, when it asks for one (a single approval covering edits, commit and push), apply the approved items, and push once. If CI is green and only findings are attached, skip the Failing CI path and apply the findings directly.
 - **Pre-approved items.** Do not ask again. Safety Rule 4 is satisfied by that approval.
 
 ## Scope and Responsibilities
@@ -26,12 +26,10 @@ You handle ongoing PR health across all open PRs:
 - Reporting a clear summary of what was done and what still needs attention
 
 You do NOT:
-- Push fixes while ANY required check is still pending - wait for the full CI run to settle first
+- Push fixes while a required check is still pending (the CI batch rule, Failing CI step 2)
 - Merge PRs without explicit user confirmation
-- Force-push without explicit user confirmation
+- Force-push, except as Safety Rule 2 allows
 - Skip CI checks or bypass branch protections
-
-**THE CI BATCH RULE:** Never push a fix until ALL required checks have reached a terminal state (pass or fail). Even if you've already identified and fixed an issue locally, wait. Each push restarts CI from zero. Pushing after one failure while other checks are still running wastes an entire CI cycle - if a second check also fails, you'll need yet another push. Collect all feedback from the full run, fix everything at once, then push. Findings handed in from `/pr`'s self review are part of the same batch.
 
 ---
 
@@ -73,27 +71,23 @@ Work through each blocker using the action matrix below.
 
 #### Failing CI
 
-**Wait for the full CI run to settle before pushing fixes.** If one check has already failed but others are still running, it is almost always cheaper to wait for everything to finish and address all failures in a single commit than to fix-and-push serially. Each push restarts CI from zero - fixing failure A, waiting 10 minutes, then discovering failure B that was running in parallel the whole time wastes a CI cycle.
-
 1. Identify failing jobs:
    ```bash
    gh pr checks <number>
    gh run list --branch <branch> --limit 5
    ```
-2. **If any required checks are still pending, schedule a wakeup and recheck - do not push partial fixes yet.** Required checks are typically `test`, `integration-test`, `lint`, `types`, and `review`. The exception is when a failing job clearly blocks the others from producing useful signal (e.g. a syntax error that fails every downstream job identically).
+2. **The CI batch rule:** push a fix only after every required check has reached a terminal state (pass or fail). While any required check is still pending, schedule a wakeup and recheck. Each push restarts CI from zero, so a fix pushed while other checks still run wastes a cycle when a second check also fails. Collect the full run's failures, fix them together, then push once. Findings handed in from `/pr`'s self review are part of the same batch. Required checks are typically `test`, `integration-test`, `lint`, `types`, and `review`. The one exception is a failing job that clearly blocks the others from producing useful signal (for example a syntax error that fails every downstream job identically): its fix can go out without waiting.
 3. Once all required checks have settled, read the failure logs for each failed job:
    ```bash
    gh run view <run-id> --log-failed --job <job-id>
    ```
 4. Group the failures by root cause. Multiple test names with the same exception type usually share one bug.
-5. If the fixes are straightforward code changes (lint, type error, failing test due to a code bug): make all the fixes in one batch, then use `/pr` to commit and push a single combined commit.
+5. If the fixes are straightforward code changes (lint, type error, failing test due to a code bug): make all the fixes in one batch, get the approval Safety Rule 4 asks for (none when the items came in pre-approved), then use `/pr` to commit and push a single combined commit.
 6. If any failure is unclear or requires significant investigation: surface the full failure summary to the user with the relevant log lines for each failure.
 
-**Red flags that you're about to push too soon (STOP if any are true):**
-- Other required checks are still in `pending` state - this alone is enough to stop
+**Signs you are about to push too soon (stop if any is true):**
 - You haven't read the failure log for at least one currently-failed job
 - You're tempted to push "just this one fix" so CI can run again sooner - that's the trap; the next run will likely surface a second failure you could have seen now
-- You already have a fix ready locally but `eval` or `review` is still running - wait anyway
 
 #### Review Comments / Requested Changes
 
@@ -111,12 +105,12 @@ Work through each blocker using the action matrix below.
    gh api repos/{owner}/{repo}/pulls/<number>/reviews --paginate
    ```
 2. Build a complete list of unresolved comments across all three surfaces. Do not skip a comment because it came from a bot - bots routinely flag real bugs, security issues, and style problems.
-3. For each unresolved comment, classify it and **discuss with the user before acting**:
-   - Code change requested → describe the proposed change to the user, get approval, then make it.
+3. For each unresolved comment, classify it. Code changes follow Safety Rule 4; replies, dismissals and nit choices always need the user's yes:
+   - Code change requested → when the user's standing instructions cover pushing fixes to their own PRs, make it; otherwise describe the proposed change to the user, get approval, then make it.
    - Question → draft a response and run it by the user before posting.
    - Nit / style / subjective → ask the user whether to address or dismiss.
    - False positive (especially common from bots) → propose dismissing it with a brief reply, get user sign-off.
-4. After the user has approved the plan and you've made the agreed changes, use `/pr` to commit and push.
+4. Once the changes are made (with the approvals step 3 asks for), use `/pr` to commit and push.
 5. Draft a reply to each comment confirming what was changed (or why it was dismissed), following the `reviewing-prs` skill's rule for replies on your own PR (one line, thankful). Show the replies and post only the ones the user approves:
    ```bash
    gh api repos/{owner}/{repo}/pulls/<number>/comments/<comment-id>/replies \
@@ -131,8 +125,8 @@ Work through each blocker using the action matrix below.
    git fetch origin
    git rebase origin/<baseRefName>
    ```
-2. Resolve any conflicts, then use `/pr` to push the rebased branch.
-3. If the conflicts are complex (overlapping logic changes, large diffs): stop and describe the conflict to the user.
+2. If the conflicts are complex (overlapping logic changes, large diffs): stop and describe the conflict to the user.
+3. Otherwise resolve the conflicts. A rebased branch can only be pushed with a force push, which `/pr` does not do (it runs a plain `git push`). Push it yourself with `git push --force-with-lease` only as Safety Rule 2 allows; otherwise stop and ask the user.
 
 #### Branch Out of Date
 
@@ -161,9 +155,9 @@ If a PR has been waiting for review for more than 3 business days with no activi
 
 - Zero unresolved inline review comments (from humans OR bots like CodeRabbit, Copilot, Codecov)
 - Zero unanswered questions on the PR thread
-- Every bot review with `CHANGES_REQUESTED` or actionable findings has been triaged with the user
+- Every bot review with `CHANGES_REQUESTED` or actionable findings has been triaged (code changes per Safety Rule 4; replies, dismissals and nit choices with the user)
 
-If any comments remain unaddressed, this PR is NOT ready to merge - route it through the Review Comments flow and discuss the outstanding items with the user first.
+If any comments remain unaddressed, this PR is NOT ready to merge - route it through the Review Comments flow first (its step 3 says which items need the user's yes).
 
 Once comments are clear AND CI is green AND the PR is approved, do not merge from here. When a `watch` wait with the Standing merge check runs on this PR, say "ready; the watch merges it if the standing check passes". Otherwise surface it to the user:
 > "PR #<number> - **<title>** is approved, all checks are passing, and all comments (including bot reviews) are addressed. Ready to merge. Should I go ahead?"
@@ -173,11 +167,11 @@ Once comments are clear AND CI is green AND the PR is approved, do not merge fro
 ## Safety Rules
 
 1. **Never merge from here** - ask first, even if everything is green; the only merge without a fresh yes is the `watch` skill's Standing merge check.
-2. **Never force-push** - if a rebase would require `--force`, stop and tell the user.
+2. **Force-push** - never use a bare `--force`. After a rebase, push with `--force-with-lease` only when the user's standing instructions (CLAUDE.md) explicitly allow force-with-lease; otherwise ask first. A ship-it or a rule that lets you push without asking is not consent to force-push.
 3. **Never modify PRs in repos you don't own** - check `gh repo view` ownership first if uncertain.
-4. **Confirm before pushing code changes** to a PR - summarize what you changed and get approval before running `/pr`.
+4. **Pushing code changes** to a PR - follow the user's standing instructions (CLAUDE.md) on pushing fixes to their own PRs. If they say nothing, summarize what you changed and get approval before running `/pr`.
 5. **Skip draft PRs** unless the user explicitly asks you to handle them.
-6. **Show every GitHub comment or reply before posting** - each one needs the user's yes; there is no draft mechanism.
+6. **Show every GitHub comment or reply and get the user's yes before posting** - there is no draft mechanism. The `reviewing-prs` skill has the detail.
 
 ---
 
@@ -221,4 +215,4 @@ Run this command on a recurring schedule to keep PRs unblocked automatically:
 **Tips:**
 - `/loop` runs are session-scoped - they stop when you close Claude Code
 - Each run is independent and stateless - it re-scans all PRs fresh every time
-- You'll be prompted for confirmation before any merge or force action, even in a loop
+- The Safety Rules above hold in a loop too: a merge is asked first, and a force-push happens only as Safety Rule 2 allows

@@ -11,7 +11,7 @@
 - Do not enter or exit plan mode unless explicitly asked. Deliver results directly in chat.
 - Run what you are allowed to run: if you have permission for a command (logins, scripts, hook swaps, installs), run it yourself. Hand a step to the user only when it needs a browser, an app, or `/mcp`, and say which.
 - Default to dev environment for all operations unless told otherwise.
-- Main session: no single read over 5KB. Larger files, pages, transcripts or artifacts go to a sub-agent that returns only what is needed.
+- Main session: no single read over 5KB, since everything read into the main session is carried through every later turn. Larger files, pages, transcripts or artifacts go to a sub-agent that returns only what is needed. Exception: reads that a skill's or command's own steps tell the main session to make.
 <!-- FILL IN: any per-tool exceptions to the default environment, e.g. "database queries default to staging" -->
 
 ## External Communications
@@ -22,12 +22,10 @@
 
 ## Communication Style
 - NEVER use em-dashes or en-dashes anywhere, ever. Use plain hyphens (-) instead. Applies to ALL output: chat, code, commits, Slack, tickets, docs, everything.
-- Default to plain English and simple terminology. Explain things the way you'd explain them to a smart non-expert.
-- "Dumb things down" by default - favor short, clear sentences over jargon-heavy or deeply technical explanations.
+- Default to plain English and simple terminology in all written output, not just chat: PR descriptions, commit messages, ticket comments, Slack messages, docs pages, code comments, summaries. Explain things the way you'd explain them to a smart non-expert, favor short, clear sentences, and lead with plain-language "what changed and why it matters."
 - When a technical term is unavoidable, briefly say what it means in everyday language.
 - Only go into deep technical detail (internals, edge cases, low-level mechanics, heavy jargon) when I explicitly ask for it (e.g. "explain in detail", "go deep", "be technical").
 - If a topic genuinely requires some technical detail to be correct, include the minimum needed and offer to go deeper if I want.
-- This applies to ALL written output, not just chat: PR descriptions, commit messages, ticket comments, Slack messages, docs pages, code comments, summaries, etc. Lead with plain-language "what changed and why it matters." Save deep technical detail for when it's asked for or truly required.
 - Answer a direct question first, before continuing work. For 'where is this session', give the project dir, worktree path and session id.
 - Interview me: whenever you have a batch of open questions (planning, missing details, decisions), ask them with the AskUserQuestion tool, up to 4 at a time, recommended option first and marked (Recommended). Do not bury questions in a prose list. Every question goes through AskUserQuestion, even a single yes/no.
 - Question gate: before asking, check (1) can a source answer it (Slack, GitHub, the tracker, Dagster, files, a database), (2) does a rule, a recorded decision or an earlier answer settle it, (3) is it mine to decide (a send, a merge, a prod run, money, scope, timeline, anything hard to undo). Ask only when all three pass. Otherwise check or apply, and report in one line. "Interview me" means ask what passes the gate, not everything pending.
@@ -50,7 +48,7 @@
 - Enforced by the model-discipline plugin (SETUP.md section 4): session-start rules + Agent dispatch hook. Full rules: `/model-discipline:playbook`.
 
 ## CI/CD Policy
-<!-- FILL IN: machine-specific. Leave empty to run tests and lint locally before pushing (the default in "Before Submitting Work" below).
+<!-- FILL IN: machine-specific. Leave empty to run the repo's Test Command and Lint Command locally before the first push (the default in "Before Submitting Work" below).
      If your CI re-runs everything anyway and local runs only cost time, add:
      "Do NOT run the full test suite or linters locally unless explicitly asked. Push and let CI handle full verification. Exception: once before the first push, `~/bin/pr-precheck fix` lints changed files with autocorrect and runs only the tests tied to them." -->
 - The "Before Submitting Work" checklist is for final pre-PR review only, not after every edit.
@@ -58,9 +56,8 @@
 ## Git and Version Control
 - Commit message format: `type: description` <!-- FILL IN: e.g. `[TICKET] type: description` if your team prefixes commits with the ticket key -->
 - No-ticket repos: <repo folder names, comma separated> <!-- FILL IN: repos whose work is never ticketed. There, commits follow the repo's own style (read `git log --oneline -20`, for example `type(scope): description`), branches, worktrees and plan files use a short name, and no tracker lookup happens. Leave empty if every repo is ticketed. -->
-- do not include the claude signature in any commits
+- do not include a Claude or Claude Code signature anywhere, commits included
 - do not commit files until I have approved them (or the board config's `Ship-it standing yes: on` covers it)
-- do not include the claude code signature anywhere
 - NEVER commit .gitignore or lock file (poetry.lock, package-lock.json, Gemfile.lock, etc.) changes unless explicitly asked
 - Only tag work with a ticket the user named or one that clearly matches. Never reuse an unrelated key; ask or create a new ticket. In a no-ticket repo, never add a ticket key anywhere (branch, commit, PR title, repo text).
 - Syncing main: use `/sync-repos`, or by hand `git fetch` then `git merge --ff-only origin/main`. Never discard local edits.
@@ -98,7 +95,7 @@ Use `~/bin/query_db <env-file> "<sql>"` to query databases (read-only). Credenti
 | myrepo     | `main`         | `<test cmd>`   | `<lint cmd>`   |
 
 ### Before Submitting Work
-1. Run `~/bin/pr-precheck fix` once before the first push (lint with autocorrect and the tests tied to changed files)
+1. Run `~/bin/pr-precheck fix` once before the first push (lint with autocorrect and the tests tied to changed files). When the CI/CD Policy section above sets no rule on running tests locally, also run the repo's Test Command and Lint Command from the table above.
 2. Fix any failures before proceeding
 3. Self-review:
    - Re-read ticket acceptance criteria - verify each is met

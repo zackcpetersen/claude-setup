@@ -7,7 +7,7 @@
 - Watched channels: <#project-channel C0XXXXXXX, #alerts-channel C0XXXXXXX (alerts), ...> <!-- tag alert channels with (alerts) so the board also scans them for unhandled alerts -->
 - Tracker project: <PROJ>; epics to roll up: <PROJ-100, PROJ-200>
 - GitHub org: <org-name>
-- Worktree config: ~/bin/.worktree-config.json; scripts: ~/bin/worktree, ~/bin/start-ticket
+- Worktree config: ~/bin/.worktree-config.json; scripts: ~/bin/worktree
 - Memory dir: <path to the Claude memory directory for this machine>
 - Watch-slack state file: ~/.claude/watch-sweep.json <!-- holds the declined list for the board's NUDGE? and PROPOSE questions; the main session writes it -->
 - WIP limits (starting values, tune after a week): max_streams 3, max_needs_you 7, carry_flag_days 3
@@ -21,7 +21,7 @@
 <!-- Optional. Each line is off when missing; `off` keeps the ask. Sends to people, prod runs, money, scope and dates always ask. -->
 - Ship-it standing yes: off <!-- on: after a fresh review finds no must-fix and the tests pass, commit, push and open the PR without the ship-it ask; a must-fix or failing test still stops and asks -->
 - Plan auto-start: off <!-- on: a plan starts without the approval ask when it is 3 PRs or fewer, reversible, inside an already approved project and changes no scope or dates; anything else asks -->
-- Decided by default digest: off <!-- on: every choice the session made on its own goes on the day row under "Decided by default" with a one-line reason, most important first (risky or unusual entries on top), seen with one tick for the whole batch; off: the list stays in the plan file only -->
+- Decided by default digest: off <!-- on: every choice the session made on its own goes on the day row under "Decided by default" with a one-line reason, most important first (risky or unusual entries on top); the session asks about unseen entries in one grouped question and then marks them seen, with no checkbox to tick; off: the list stays in the plan file only -->
 
 #### Token savers (`board` skill)
 <!-- Optional. A missing line means its default. Each line names the value that switches it back. -->

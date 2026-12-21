@@ -20,7 +20,7 @@ You handle the final steps of the development workflow:
 
 You do NOT:
 - Implement features or write code
-- Run the full test suite (CI does; `pr-precheck` runs only the tests tied to changed files)
+- Run the full test suite, unless Commit Steps step 2 calls for it (the CI/CD Policy sets no rule on local tests)
 - Make code modifications (except `pr-precheck fix` autocorrect on the first push, and `/babysit-pr` applying approved fixes from the 4d join)
 
 ## Commit Process
@@ -40,7 +40,9 @@ If the format includes a ticket key, take it from the branch name or the user's 
 
 ### 2. Commit Steps
 1. Review all staged and unstaged changes using `git status` and `git diff`
-2. First push only (no PR for this branch yet, see 4a): run `~/bin/pr-precheck fix --repo <repo root>` once. It lints changed files with autocorrect and runs only the tests tied to them, and returns at once when it already ran clean on this tree. Fix what it reports, or list what is left in the PR notes. CI stays the full check. If `~/bin/pr-precheck` is missing, fall back to the repo's Lint Command from CLAUDE.md unless the CI/CD policy says to leave lint to CI.
+2. First push only (no PR for this branch yet, see 4a): follow the `## CI/CD Policy` section of CLAUDE.md.
+   - Run `~/bin/pr-precheck fix --repo <repo root>` once. It lints changed files with autocorrect and runs only the tests tied to them, and returns at once when it already ran clean on this tree. Fix what it reports, or list what is left in the PR notes. If `~/bin/pr-precheck` is missing, fall back to the repo's Lint Command from CLAUDE.md unless the policy says to leave lint to CI.
+   - When the policy says nothing about running tests locally (the section is missing or holds no such rule), also run the repo's Test Command and Lint Command from CLAUDE.md's Repo Conventions table before the push. When the policy leaves full runs to CI, CI stays the full check.
 3. Stage relevant files with `git add`
 4. Create commit with proper message format
 5. Verify commit was created successfully
@@ -81,7 +83,7 @@ Write the description in the user's voice (the skill named in the `### Writing v
 
 ### 4. Self Review + Babysit Until CI Is Green
 
-Once the PR is created, run a self code review in the background while you monitor CI. Do not return control until CI has settled (green, or blocked in a way that needs human input) and the review has come back.
+Once the PR is created, run a self code review in the background while CI runs (4c says who waits on CI). `/pr` is not finished until CI has settled (green, or blocked in a way that needs human input) and the review has come back; in the main session both run in the background, and the session does the 4d join once both results are in.
 
 **4a. Decide whether a self review runs**
 
@@ -91,18 +93,22 @@ Before `gh pr create`, check whether the current branch already has a PR:
 gh pr view --json number
 ```
 
-If a PR already exists, this is a fix push - the normal case when `/babysit-pr` calls `/pr` to push fixes. Do not dispatch a self review; run the CI-only loop in 4c. Known limitation: fix pushes are not re-reviewed.
+If a PR already exists, this is a fix push - the normal case when `/babysit-pr` calls `/pr` to push fixes. Do not dispatch a self review; run 4c CI-only. Known limitation: fix pushes are not re-reviewed.
 
 **4b. Dispatch the self review**
 
 Do this immediately after PR creation, before the first `gh pr checks`:
 
-1. Use the `Agent` tool with `subagent_type: general-purpose` and `model: opus`. Do not wait on it inline; it runs in the background and its result arrives as a task notification while you poll CI.
+1. Use the `Agent` tool with `subagent_type: general-purpose` and `model: opus`. Do not wait on it inline; it runs in the background and its result arrives as a task notification while CI runs.
 2. Prompt it to invoke the `code-review` skill as `/code-review <effort> <PR URL>` (the URL `gh pr create` printed), where `<effort>` is the level from the Arguments section. Never pass a bare PR number: /code-review resolves it against the current directory's repo, which is often the wrong one. The level must come first: the skill reads its first token as the effort level and anything else as the target, so `/code-review <PR URL> high` silently ignores `high`. Never pass `--fix` and never pass `--comment`.
 3. Tell it to return its findings as a list: file, line, a one-sentence description of the defect, the failure scenario, and a confidence level. If it finds nothing, it should say so explicitly.
 4. The skill forks its own background reviewer, and that reviewer's findings may arrive as a task notification to you directly rather than inside the wrapper agent's reply. Treat either as the review result. The reviewer runs on the wrapper's model, so `model: opus` on the wrapper is what puts the review on opus.
 
-**4c. Poll CI**
+**4c. Wait for CI**
+
+Who polls depends on where `/pr` runs:
+- **As a dispatched agent** (for example the board's pr agent): poll CI yourself with steps 1 to 3 below.
+- **In the main session**: tool-heavy loops stay out of the main session (the model-discipline playbook). Dispatch one background agent (`subagent_type: general-purpose`, `model: sonnet`) to run steps 1 and 2 below. It only reads: no edits, commits, pushes or comments. It waits with `sleep` in Bash between checks, in place of step 2's wait tool: at most 540s per call, with a Bash timeout above the sleep (for example 600000 ms for a 540s sleep), since the default timeout of 120s would kill a longer sleep. After 60 minutes it returns with the current check states, so a hung CI cannot hold it forever. It returns once every required check has reached a terminal state, or at once on a step 2 blocker, with each required check's name, state and failed-job link, plus `mergeable`, `mergeStateStatus` and `reviewDecision`. Do not use `~/bin/wait-for` here: it reports on the first failed check while others still run. When its report arrives, the main session surfaces a blocker to the user, or goes on to step 3.
 
 1. Check current CI status:
    ```bash
@@ -110,38 +116,37 @@ Do this immediately after PR creation, before the first `gh pr checks`:
    gh pr view <number> --json mergeable,mergeStateStatus,reviewDecision
    ```
 2. Branch on the result:
-   - **Any required checks still pending** → use `ScheduleWakeup` (or the session's equivalent wait tool if that name is unavailable) to recheck in 270s (cache-warm) for short jobs, or 1200s for longer suites. Do NOT push partial fixes while checks are still running. If the self review returns while checks are pending, store the findings and act on nothing yet.
-   - **All required checks terminal but the self review still outstanding** → keep waiting in 270s wakeups. If the review has not returned 15 minutes after the checks settled (measured from CI settle, not from dispatch), report "self review still running, continuing CI-only" and go to 4d with an empty findings list.
-   - **All required checks terminal and the self review returned (or errored, or timed out)** → go to 4d.
-   - **Merge conflict, requested changes, or anything requiring human judgment** → surface to the user with the specific blocker and stop the loop.
-3. Repeat until the loop terminates via 4d or one of the blockers above.
+   - **Any required checks still pending** → recheck in 270s (cache-warm) for short jobs, or 1200s for longer suites (`ScheduleWakeup` or the session's equivalent wait tool). No fix push yet: the CI batch rule (`/babysit-pr` Failing CI step 2) holds.
+   - **Merge conflict, requested changes, or anything requiring human judgment** → surface to the user with the specific blocker and stop.
+   - **All required checks terminal** → step 3.
+3. Join with the self review. A review that returns while checks are pending is stored, and nothing is acted on yet.
+   - **The self review returned (or errored)** → go to 4d.
+   - **The self review still outstanding** → keep waiting. In the main session nothing is polling, so schedule one wakeup 15 minutes after the CI report arrives (`ScheduleWakeup` or the session's equivalent wait tool). If it has not returned 15 minutes after the checks settled (measured from CI settle, not from dispatch), report "self review still running, continuing CI-only" and go to 4d with an empty findings list.
 
-The self review applies only to the pass that dispatched it. Every later cycle through this loop is CI-only.
+The self review applies only to the pass that dispatched it. Every later cycle through 4c is CI-only.
 
 **4d. Join CI failures and review findings**
 
 Build one combined list: CI failures grouped by root cause, plus the self review findings. Mark each item either "CI: must fix" or "review: must-fix / should-fix (recommend fix) / defer / dismiss". Fold in every review-bot comment on the PR (code review bots, risk checks, lint bots) as a finding. Each gets a fix or a drafted one-line reply before review is requested.
 
 - **Empty list** → report "CI green, self review clean" and stop the loop.
-- **Non-empty list** → invoke `/babysit-pr` using the input contract in its "Inputs (optional)" section: pass the target PR number, the findings list, and the current CI state. `/babysit-pr` is the single fix actor. It presents the combined list once, gets one approval covering edits, commit, and push, applies everything, and pushes once via `/pr` (which takes the fix-push path in 4a). Then resume 4c, CI-only. When the run of /pr itself is on record as the user's go (a direct /pr request, a board ship-it, or the ship-it standing yes), CI fixes and findings marked "recommend fix" are pre-approved: pass them to /babysit-pr as pre-approved items and list them in the report under "Decided by default" (`<what>. Why: <reason>.`). Should-fix findings land in this PR. A finding is deferred only when it collides with another open PR or is outside the PR's scope, and then it gets a ticket and a date on the spot (in a no-ticket repo, a Loose ends item with a date), named in the report. Dismissing a high finding, a reply posted to GitHub, and anything outside the PR's scope still go to the user in one list.
+- **Non-empty list** → invoke `/babysit-pr` using the input contract in its "Inputs (optional)" section: pass the target PR number, the findings list, and the current CI state. `/babysit-pr` is the single fix actor. It presents the combined list once, gets the approval its Safety Rule 4 asks for, when it asks for one (a single approval covering edits, commit and push), applies everything, and pushes once via `/pr` (which takes the fix-push path in 4a). Then resume 4c, CI-only. When the run of /pr itself is on record as the user's go (a direct /pr request, a board ship-it, or the ship-it standing yes), CI fixes and findings marked "recommend fix" are pre-approved: pass them to /babysit-pr as pre-approved items and list them in the report under "Decided by default" (`<what>. Why: <reason>.`). Should-fix findings land in this PR. A finding is deferred only when it collides with another open PR or is outside the PR's scope, and then it gets a ticket and a date on the spot (in a no-ticket repo, a Loose ends item with a date), named in the report. Dismissing a high finding, a reply posted to GitHub, and anything outside the PR's scope still go to the user in one list.
 - **Review agent errored or returned nothing usable** → log "self review unavailable: <reason>" and proceed CI-only. Never block the PR on the reviewer.
 
 **Rules for the loop:**
-- Wait for the full CI run to settle before invoking /babysit-pr - pushing fixes while other required checks are still pending wastes a CI cycle.
+- Invoke /babysit-pr only once the full CI run has settled (the CI batch rule, `/babysit-pr` Failing CI step 2).
 - Required checks are typically `test`, `integration-test`, `lint`, `types`, and `review`. Treat anything marked required by branch protection as required.
 - Never merge from this loop, even when CI is green - surface "ready to merge" to the user, or leave it to the `watch` skill's wait when one runs.
-- Never force-push or skip checks; defer to /babysit-pr's safety rules.
+- Never skip checks and never force-push from /pr; `/babysit-pr` pushes a rebased branch under its Safety Rule 2, and its other safety rules apply here too.
 - Run the self review in a background subagent on `opus`, never in the main loop.
 - Never pass `--comment` to `/code-review` (GitHub posts need per-item approval) and never pass `--fix` (fixes are batched into one push).
-- Always pass the effort level to `/code-review` explicitly.
 - At most one approval prompt per cycle, and none when every item is pre-approved. Do not re-ask at commit or push time.
-- Always pass the full PR URL to /code-review.
 
 ## Quality Checks
 
 Before committing, verify:
 - Approval on files you wish to commit: the user's, or the ship-it standing yes (board config `Ship-it standing yes: on`, a fresh review with no must-fix, tests passing)
-- `pr-precheck fix` ran clean on this tree (first push)
+- `pr-precheck fix` ran clean on this tree (first push), and, when the CI/CD Policy sets no rule on running tests locally, the repo's Test Command and Lint Command passed
 - All files intended for commit are staged
 - Commit message follows the required format
 - No sensitive information (secrets, API keys) is being committed
@@ -174,7 +179,7 @@ After completing the workflow, provide:
 - Never commit files without reviewing what's being committed
 - Always use the exact commit message format from CLAUDE.md's Git and Version Control section
 - Keep PR descriptions short and plain; reviewers read the diff for detail
-- Include the ticket link in the Issue Tracking section
+- Include the ticket link in the Issue Tracking section, except in a no-ticket repo or when CLAUDE.md defines no ticket URL format
 - Target the `main` branch unless otherwise specified
 - Add meaningful context in the PR description, not just code changes
 

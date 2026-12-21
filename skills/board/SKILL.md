@@ -28,7 +28,7 @@ Read only the file for the mode being run.
 
 Read `~/.claude/config/board.md` (its `### Work board` section); on older installs the same section is in `~/.claude/CLAUDE.md`. It holds every machine-specific value (the list and formats are in claude-setup's `config/board.example.md`); access checks live in `~/.claude/auth-checks.json` (the `daily-auth` skill). A missing Token savers line means its default. Nothing in this skill names a company, person, channel, ticket or path.
 
-Its optional `#### Standing yeses` lines (`Ship-it standing yes`, `Plan auto-start`, `Decided by default digest`) turn on the standing yeses below; each is off when missing, and the skill then asks exactly as before. The merge standing yes lives in watch config (the `watch` skill).
+Its optional `#### Standing yeses` lines (`Ship-it standing yes`, `Plan auto-start`, `Decided by default digest`) turn on the standing yeses below; each is off when missing, and the skill then asks. The merge standing yes lives in watch config (the `watch` skill).
 
 If the section or the Notion page line is missing, stop with: "Add ~/.claude/config/board.md (copy config/board.example.md from claude-setup) and set the board page."
 
@@ -104,7 +104,7 @@ Every landed fact is written once to the event log, and the board and the status
 - Read: `~/bin/board-event since <id>` or `today` (`--json` for raw lines).
 - Checkpoint rule: Between checkpoints the session only appends events (`~/bin/board-event add ...`). Views are rebuilt at checkpoints: a sync, the wrap, when the user turns to the board (a status ask, "what's next", `/board`), and right away for an event `add` printed as `URGENT`. A checkpoint does one board-writer dispatch and one status publish for everything since their cursors. After it, once rollover is done, run standup.md in the 90 minutes before today's `Standup time` if that window has no `Standup refresh` event. No writer dispatch or publish happens for a single non-urgent event.
 - At a checkpoint, paste `~/bin/board-event since <Events through>` (from the Session state block; after `/clear`, from the scratchpad through the one-shot reader below; `today` only when the scratchpad has none) into `writer_inputs`, and hand the status publisher the checkpoint (it reads the log itself).
-- Fallback: if `~/bin/board-event` is missing or `add` exits 1 with `warning: event not logged`, pass the fact in `writer_inputs` and hand the publisher one line, as before.
+- Fallback: if `~/bin/board-event` is missing or `add` exits 1 with `warning: event not logged`, pass the fact in `writer_inputs` and hand the publisher the fact in one line.
 
 ## Where facts go
 
@@ -139,7 +139,7 @@ When a send or release lands, append a `draft-sent` (`--field delivers=true`) or
 When config names a `Projects` data source, each long-lived workstream has one row there; its schema, page body and sync edits are in writer.md and `page-template.md`, applied by the writer.
 
 - Decisions: when the user says something was decided, append a row to that project's Decisions table the same day. The public hub (if any) gets the team-facing version; the project page gets the private one.
-- Memory files keep pointers and how-to-apply rules; project narrative moves to the project page. Propose, under "Memory corrections to apply", trimming any memory file whose facts now live on a project page.
+- Memory files keep pointers and how-to-apply rules; project narrative moves to the project page. List, under "Memory corrections to apply", a trim of any memory file whose facts now live on a project page (applied like the other corrections, step 5 of the sync).
 - New workstream: propose a row in chat; create it only after the user says yes.
 - Slack places: when a channel, a long-running thread or a DM turns out to belong to a project, record it the same day in four places: the project's notes (channel id, thread ts, who posts there), a `Slack:` line in the project page's `## Links`, the project's `links[]` on the status page, and, for channels, the `Watched channels` line in config.
 - Finding a message "from" a partner or project: read its recorded places directly first. Search is the fallback; it lags a few minutes on fresh messages and `from:` misses external (shared-channel) authors.
@@ -226,4 +226,4 @@ Pass `model` on every dispatch. Planner, implementer, reviewer, pr agent: opus. 
 | Asking a question and not logging it | `~/bin/ask-log add` the same turn the answer comes back, with a category from the fixed list |
 | Reporting a finish without the tail, or deferring a finding with no ticket or date | Close-out line `Done n of m. Carried over: ...`; every deferral gets a ticket (or Loose ends item) and a date on the spot |
 | Drafting a question to someone that a source could answer | List `Checked: ... Not answered because: ...` first; when a source answers it, no draft |
-| Asking "did that draft go out?", "delete this draft?" or "merge the PR you said to ship?" | Each fails the gate: Slack says whether it went out, a rule covers the draft, and the ship-it already covers the merge. Check or apply, then report in one line |
+| Asking "did that draft go out?", "delete this draft?" or "merge the PR you said to ship?" | The first two fail the gate: Slack says whether it went out, and a rule covers the draft. Check or apply, then report in one line. A merge is covered only by approval on record (the ship-it's watch choice (a), or `Merge standing yes` with a passing Standing merge check, see start.md step 7 and the `watch` skill); otherwise ask |

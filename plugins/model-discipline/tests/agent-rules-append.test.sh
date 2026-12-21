@@ -69,6 +69,11 @@ out="$(printf %s 'not json {' | bash "$HOOK" 2>/dev/null)"
 code=$?
 check "bad JSON exits 0 with no output" test "$code" -eq 0 -a -z "$out"
 
+# The SessionStart block must not reuse the appender's heading: a coordinator
+# that pastes it into a dispatch prompt would make the hook skip the real rules.
+check "session-rules.md does not use the appender's heading" \
+  bash -c '! grep -qF "## Sub-agent rules" "$1"' _ "$HERE/../hooks/session-rules.md"
+
 echo
 if [[ "$failures" -eq 0 ]]; then
   echo "$total/$total passed."
