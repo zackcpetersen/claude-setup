@@ -161,7 +161,9 @@ class DashboardTests(unittest.TestCase):
         d = S.dashboard(recs, self.PR, self.D(2026, 1, 3), limit=100)
         w = d["windows"]
         self.assertEqual((w["today"]["usd"], w["week"]["usd"], w["month"]["usd"]), (20.0, 60.0, 50.0))
-        self.assertEqual((w["month"]["usd_ex_advisor"], w["month"]["advisor_usd"]), (30.0, 20.0))
+        # Past advisor cost stays in the one total, filed under "other"; no advisor field or label is left.
+        self.assertEqual([x for x in w["month"]["by_role"] if x["key"] == "other"], [{"key": "other", "usd": 20.0}])
+        self.assertNotIn("advisor", json.dumps(d).lower())
         self.assertEqual(w["week"]["from"], "2025-12-29")
         for k in w:
             self.assertAlmostEqual(sum(x["usd"] for x in w[k]["by_role"]), w[k]["usd"])
@@ -169,11 +171,11 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual([x["date"] for x in d["daily"]], ["2026-01-01", "2026-01-02", "2026-01-03"])
         self.assertEqual(w["month"]["agent_runs"], 2)
 
-    def test_projection_uses_the_total_without_advisor(self):
+    def test_projection_uses_the_one_total(self):
         adv = [("m-adv", {"input": 10 * M, "output": 0, "cache_write_5m": 0, "cache_write_1h": 0, "cache_read": 0})]
-        d = S.dashboard([rec(self.D(2026, 1, 10), adv=adv)], self.PR, self.D(2026, 1, 10), limit=20)
-        self.assertEqual(d["month"]["month_to_date_ex_advisor"], 10.0)
-        self.assertEqual(d["month"]["projected_ex_advisor"], 31.0)
+        d = S.dashboard([rec(self.D(2026, 1, 10), adv=adv)], self.PR, self.D(2026, 1, 10), limit=600)
+        self.assertEqual(d["month"]["month_to_date"], 210.0)
+        self.assertEqual(d["month"]["projected"], 651.0)
         self.assertTrue(d["month"]["over_limit"])
 
     def test_top_runs_are_labeled_by_role_only(self):
@@ -268,10 +270,10 @@ class CompactionAndAnchorTests(unittest.TestCase):
         recs = [rec(self.D(2026, 1, 10), hour=9), rec(self.D(2026, 1, 10), hour=14, adv=adv)]
         d = S.dashboard(recs, self.PR, self.D(2026, 1, 10), anchor=(100.0, when), tz=datetime.timezone.utc)
         m = d["month"]
-        self.assertEqual(m["month_to_date_ex_advisor"], 20.0)
-        self.assertEqual(m["since_anchor_ex_advisor"], 10.0)  # advisor after the anchor is left out
-        self.assertEqual(m["plan_view"], 110.0)
-        self.assertEqual(m["projected_ex_advisor"], 341.0)
+        self.assertEqual(m["month_to_date"], 40.0)
+        self.assertEqual(m["since_anchor"], 30.0)  # past advisor cost after the anchor counts too
+        self.assertEqual(m["plan_view"], 130.0)
+        self.assertEqual(m["projected"], 403.0)
         self.assertEqual(m["plan_anchor"], {"amount": 100.0, "as_of": "2026-01-10T12:30+00:00"})
 
     def test_anchor_is_shown_and_judged_in_the_dashboard_zone(self):
@@ -292,7 +294,7 @@ class CompactionAndAnchorTests(unittest.TestCase):
         self.assertEqual(m["plan_view"], 10.0)
         # In a UTC dashboard the anchor is this month, and only spend from the 1st on is added to it.
         m = S.dashboard(recs, self.PR, self.D(2026, 1, 2), anchor=(999.0, when), tz=datetime.timezone.utc)["month"]
-        self.assertEqual(m["since_anchor_ex_advisor"], 10.0)
+        self.assertEqual(m["since_anchor"], 10.0)
         self.assertEqual(m["plan_view"], 1009.0)
 
     def test_anchor_from_another_month_is_ignored(self):
@@ -300,7 +302,7 @@ class CompactionAndAnchorTests(unittest.TestCase):
         m = S.dashboard([rec(self.D(2026, 1, 10))], self.PR, self.D(2026, 1, 10), anchor=old, tz=datetime.timezone.utc)["month"]
         self.assertEqual(m["plan_view"], 10.0)
         self.assertIsNone(m["plan_anchor"])
-        self.assertIsNone(m["since_anchor_ex_advisor"])
+        self.assertIsNone(m["since_anchor"])
 
 if __name__ == "__main__":
     unittest.main()

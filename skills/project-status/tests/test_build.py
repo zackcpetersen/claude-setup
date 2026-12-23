@@ -359,17 +359,17 @@ class Brand(unittest.TestCase):
 
 SPEND = {
     "generated_at": "2026-01-14T18:00:00+00:00", "today": "2026-01-14", "session": "sess-LEAKME",
-    "windows": {k: {"from": "2026-01-01", "usd": 12.345, "usd_ex_advisor": 10.0, "advisor_usd": 2.345, "agent_runs": 3,
+    "windows": {k: {"from": "2026-01-01", "usd": 12.345, "agent_runs": 3,
                     "by_model": [{"key": "claude-opus-5-5", "usd": 12.345}, {"key": "<b>bad</b> model", "usd": 1}],
                     "by_role": [{"key": "reviewer", "usd": 7.0}, {"key": "LEAKME-role", "usd": 5.345}],
                     "avg_run_usd_by_role": [{"key": "reviewer", "runs": 2, "usd": 3.5}], "description": "LEAKME"}
                 for k in ("today", "week", "month")},
-    "daily": [{"date": "2026-01-14", "usd": 12.345, "usd_ex_advisor": 10.0, "note": "LEAKME"}],
+    "daily": [{"date": "2026-01-14", "usd": 12.345, "note": "LEAKME"}],
     "token_shares": {"cache_read": {"usd_share": 0.4}, "input": {"usd_share": 0.6}},
     "top_runs_today": [{"role": "reviewer", "label": "LEAKME project run, started 09:15", "model": "claude-opus-5-5", "usd": 7.0}],
     "agent_runs_today": 3,
     "role_labels": {"reviewer": "Reviewer", "other": "Other <b>x</b>", "Bad-Key": "LEAKME"},
-    "month": {"day": 14, "days_in_month": 31, "month_to_date_ex_advisor": 10.0, "projected_ex_advisor": 22.14, "limit": 100},
+    "month": {"day": 14, "days_in_month": 31, "month_to_date": 10.0, "projected": 22.14, "limit": 100},
 }
 
 
@@ -408,10 +408,21 @@ class Spend(unittest.TestCase):
         self.assertEqual(sp["shares"]["cache_read"], 0.4)
         self.assertEqual(sp["role_labels"], {"reviewer": "Reviewer", "other": "Other bx/b"})
 
+    def test_old_advisor_fields_never_reach_the_page(self):
+        # The advisor is switched off. An older claude-spend still sends advisor fields and labels: all dropped.
+        old = json.loads(json.dumps(SPEND))
+        for w in old["windows"].values():
+            w.update({"usd_ex_advisor": 10.0, "advisor_usd": 2.345})
+        old["daily"][0]["usd_ex_advisor"] = 10.0
+        old["month"]["since_anchor_ex_advisor"] = 1.0
+        old["role_labels"]["advisor"] = "Advisor"
+        r, html = self.build(self.tool("print(" + repr(json.dumps(old)) + ")"))
+        self.assertNotIn("advisor", html.lower())
+
     def test_plan_anchor_fields_pass_through_and_stay_safe(self):
         good = json.loads(json.dumps(SPEND))
         good["month"].update({"plan_anchor": {"amount": 1234.56, "as_of": "2026-01-15T09:45-08:00<script>", "x": "LEAKME"},
-                              "since_anchor_ex_advisor": 22.22, "plan_view": 1256.78})
+                              "since_anchor": 22.22, "plan_view": 1256.78})
         r, html = self.build(self.tool("print(" + repr(json.dumps(good)) + ")"))
         m = page_data(html)["spend"]["month"]
         self.assertEqual(m["plan_view"], 1256.78)
@@ -433,7 +444,7 @@ class Spend(unittest.TestCase):
         bad = json.loads(json.dumps(SPEND))
         bad["windows"]["today"]["by_model"] = {"a": 1}
         bad["windows"]["week"]["usd"] = float("nan")
-        bad["month"]["projected_ex_advisor"] = float("inf")
+        bad["month"]["projected"] = float("inf")
         r, html = self.build(self.tool("print(" + repr(json.dumps(bad)) + ")"))
         data = re.search(r'id="data">(.*?)</script>', html, re.S).group(1)
         self.assertNotRegex(data, r"\bNaN\b|Infinity")

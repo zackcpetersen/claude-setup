@@ -268,11 +268,11 @@ def dashboard(recs, prices, today, limit=None, now=None, anchor=None, tz=None):
     first = today.replace(day=1)
     wins = {"today": today, "week": monday, "month": first}
     def blank():
-        return {"usd": 0.0, "usd_ex_advisor": 0.0, "advisor_usd": 0.0, "by_model": collections.Counter(),
+        return {"usd": 0.0, "by_model": collections.Counter(),
                 "by_role": collections.Counter(), "runs": set(), "run_usd_by_role": collections.Counter(),
                 "runs_by_role": collections.defaultdict(set)}
     W = {k: blank() for k in wins}
-    days = collections.OrderedDict(((first + datetime.timedelta(days=i)).isoformat(), {"usd": 0.0, "usd_ex_advisor": 0.0})
+    days = collections.OrderedDict(((first + datetime.timedelta(days=i)).isoformat(), {"usd": 0.0})
                                    for i in range((today - first).days + 1))
     tok_kinds = {"cache_read": ("cache_read",), "cache_write": ("cache_write_5m", "cache_write_1h"),
                  "input": ("input",), "output": ("output",)}
@@ -286,6 +286,9 @@ def dashboard(recs, prices, today, limit=None, now=None, anchor=None, tz=None):
     since_anchor = 0.0
     for rec in recs:
         for model, role, t, own in _parts(rec):
+            adv = role == "advisor"
+            if adv:
+                role = "other"  # the advisor is switched off; its past cost counts as "other", inside the one total
             parts = None if own is not None else cost_parts(prices, model, t)
             usd = float(own) if own is not None else (None if parts is None else sum(parts.values()))
             if usd is None:
@@ -296,29 +299,23 @@ def dashboard(recs, prices, today, limit=None, now=None, anchor=None, tz=None):
                     continue
                 w = W[k]
                 w["usd"] += usd
-                if role == "advisor":
-                    w["advisor_usd"] += usd
-                else:
-                    w["usd_ex_advisor"] += usd
                 w["by_model"][model] += usd
                 w["by_role"][role] += usd
-                if rec["run"] and role != "advisor":
+                if rec["run"] and not adv:
                     w["runs"].add(rec["run"])
                     w["runs_by_role"][role].add(rec["run"])
                     w["run_usd_by_role"][role] += usd
-            if anchor and role != "advisor" and rec["ts"] > anchor[1] and first <= rec["day"] <= today:
+            if anchor and rec["ts"] > anchor[1] and first <= rec["day"] <= today:
                 since_anchor += usd
             d = days.get(rec["day"].isoformat())
             if d is not None:
                 d["usd"] += usd
-                if role != "advisor":
-                    d["usd_ex_advisor"] += usd
             if first <= rec["day"] <= today:
                 for k, fields in tok_kinds.items():
                     shares[k]["tokens"] += sum(t[f] for f in fields)
                     if parts:
                         shares[k]["usd"] += sum(parts[f] for f in fields)
-            if rec["day"] == today and rec["run"] and role != "advisor":
+            if rec["day"] == today and rec["run"] and not adv:
                 r = runs_today.setdefault(rec["run"], {"role": role, "usd": 0.0, "models": collections.Counter(), "start": rec["ts"]})
                 r["usd"] += usd
                 r["models"][model] += usd
@@ -329,7 +326,6 @@ def dashboard(recs, prices, today, limit=None, now=None, anchor=None, tz=None):
     windows = {}
     for k, w in W.items():
         windows[k] = {"from": wins[k].isoformat(), "to": today.isoformat(), "usd": rnd(w["usd"]),
-                      "usd_ex_advisor": rnd(w["usd_ex_advisor"]), "advisor_usd": rnd(w["advisor_usd"]),
                       "by_model": ranked(w["by_model"]), "by_role": ranked(w["by_role"]), "agent_runs": len(w["runs"]),
                       "avg_run_usd_by_role": [{"key": r, "runs": len(w["runs_by_role"][r]),
                                                "usd": rnd(w["run_usd_by_role"][r] / len(w["runs_by_role"][r]))}
@@ -338,28 +334,28 @@ def dashboard(recs, prices, today, limit=None, now=None, anchor=None, tz=None):
     tot_tok = sum(v["tokens"] for v in shares.values()) or 1
     tot_usd = sum(v["usd"] for v in shares.values()) or 1
     dim = calendar.monthrange(today.year, today.month)[1]
-    mtd = W["month"]["usd_ex_advisor"]
+    mtd = W["month"]["usd"]
     plan_view = anchor[0] + since_anchor if anchor else mtd
     projected = plan_view / today.day * dim
     out = {
         "generated_at": (now or datetime.datetime.now(datetime.timezone.utc)).isoformat(timespec="seconds"),
         "today": today.isoformat(),
         "currency": "USD",
-        "role_labels": ROLE_LABELS,
+        "role_labels": {k: v for k, v in ROLE_LABELS.items() if k != "advisor"},
         "windows": windows,
-        "daily": [{"date": k, "usd": rnd(v["usd"]), "usd_ex_advisor": rnd(v["usd_ex_advisor"])} for k, v in days.items()],
+        "daily": [{"date": k, "usd": rnd(v["usd"])} for k, v in days.items()],
         "token_shares": {k: {"tokens": v["tokens"], "token_share": round(v["tokens"] / tot_tok, 4),
                              "usd": rnd(v["usd"]), "usd_share": round(v["usd"] / tot_usd, 4)} for k, v in shares.items()},
         "top_runs_today": [{"role": r["role"], "label": ROLE_LABELS.get(r["role"], r["role"]) + " run, started "
                             + r["start"].strftime("%H:%M"), "model": r["models"].most_common(1)[0][0], "usd": rnd(r["usd"])}
                            for r in top],
         "agent_runs_today": len(runs_today),
-        "month": {"days_in_month": dim, "day": today.day, "month_to_date_ex_advisor": rnd(mtd),
+        "month": {"days_in_month": dim, "day": today.day, "month_to_date": rnd(mtd),
                   "plan_anchor": {"amount": rnd(anchor[0]), "as_of": anchor[1].isoformat(timespec="minutes")} if anchor else None,
-                  "since_anchor_ex_advisor": rnd(since_anchor) if anchor else None,
+                  "since_anchor": rnd(since_anchor) if anchor else None,
                   "plan_view": rnd(plan_view),
-                  "projected_ex_advisor": rnd(projected), "limit": limit,
-                  "over_limit": bool(limit) and projected > limit, "basis": "excludes advisor calls, like the plan screen"},
+                  "projected": rnd(projected), "limit": limit,
+                  "over_limit": bool(limit) and projected > limit, "basis": "all calls"},
         "unpriced_models": dict(unpriced),
     }
     return out
