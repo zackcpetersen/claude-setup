@@ -280,9 +280,9 @@ function modelName(m){
   return x ? x[1][0].toUpperCase() + x[1].slice(1) + ' ' + x[2] + (x[3] ? '.' + x[3] : '') : (m || 'unknown');
 }
 function spTile(label, w, extra, head){
-  // Headline is the plan-screen basis (no advisor); advisor-inclusive total is the sub-line.
-  return h('div', {class: 'sp-kp'}, h('span', {class: 'kp-l'}, label), h('span', {class: 'kp-v num'}, usd(head != null ? head : w.usd_ex_advisor)),
-    h('span', {class: 'sp-sub'}, usd(w.usd) + ' with advisor'), extra || null);
+  // The month headline is the plan-screen view when one is given; otherwise the local total.
+  return h('div', {class: 'sp-kp'}, h('span', {class: 'kp-l'}, label), h('span', {class: 'kp-v num'}, usd(head != null ? head : w.usd)),
+    extra || null);
 }
 function spAnchorTime(a){
   // claude-spend writes as_of in the dashboard's own zone (same zone as the day bars), so its wall time is shown as is.
@@ -293,7 +293,7 @@ function spAnchorTime(a){
 function spMonthMeter(){
   const m = SP.month || {}, lim = m.limit, cur = m.plan_view || m.mtd, a = m.anchor;
   const basis = a ? h('span', {class: 'sp-sub'}, 'Estimate: plan screen ' + usd(a.amount) + spAnchorTime(a) + ' + about ' + usd(m.since_anchor) + ' since')
-    : h('span', {class: 'sp-sub'}, 'Estimate from local logs, no advisor');
+    : h('span', {class: 'sp-sub'}, 'Estimate from local logs');
   if (!lim) return h('div', {}, basis, h('span', {class: 'sp-sub'}, 'On pace for ' + usd(m.projected) + ' by month end'));
   const over = m.projected > lim, scale = Math.max(lim, m.projected) || 1;
   const tick = h('span', {class: 'sp-tick', title: 'Month-end pace ' + usd(m.projected)}); tick.style.left = pct(m.projected, scale) + '%';
@@ -308,7 +308,7 @@ function spMonthMeter(){
 function spDaily(data, Wd){
   return vbars({labels: data.map(x => x.date), series: [{values: data.map(x => x.usd), cls: 'th-bar'}], H: 150, pl: 40, minBw: 4, maxBw: 26, pad: 4,
     now: 'is-now', top: true, fmt: usd, aria: 'Spend per day this month',
-    tip: i => longDay(data[i].date) + ': ' + usd(data[i].usd) + ' (' + usd(data[i].usd_ex_advisor) + ' without advisor)',
+    tip: i => longDay(data[i].date) + ': ' + usd(data[i].usd),
     xLabel: i => i % 7 === 0 && i !== data.length - 1}, Wd);
 }
 function spBars(rows, label, total){
@@ -328,13 +328,12 @@ function spToggle(box){
     onclick: e => { SP_WIN = k; box.replaceChildren(...spBreakdowns()); e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); }}, label)));
 }
 function spStats(){
-  const t = SP.windows.today, mo = SP.windows.month, runUsd = (t.avg_run || []).reduce((a, x) => a + x.usd * x.runs, 0);
-  const runs = SP.runs_today || 0, top = (t.by_role || []).find(x => x.key !== 'advisor');
+  const t = SP.windows.today, runUsd = (t.avg_run || []).reduce((a, x) => a + x.usd * x.runs, 0);
+  const runs = SP.runs_today || 0, top = (t.by_role || [])[0];
   const stat = (v, l, tip) => h('div', {class: 'sp-stat', title: tip || null}, h('b', {class: 'num'}, v), h('span', {}, l));
   return h('div', {class: 'sp-stats'},
     stat(Math.round(100 * (SP.shares.cache_read || 0)) + '%', 'of this month went to cache re-reading', 'Re-reading earlier context that was already cached'),
     stat(String(runs), 'agent runs today' + (runs ? ', about ' + usd(runUsd / runs) + ' each' : '')),
-    stat(share(mo.advisor_usd, mo.usd), 'of this month was advisor calls', 'Advisor calls are not on the plan screen'),
     top ? stat(roleName(top.key), 'costliest agent type today, ' + usd(top.usd)) : null);
 }
 function spTop(){
@@ -352,7 +351,7 @@ function spendTab(){
     h('div', {class: 'sp-two'}, h('div', {class: 'sp-card'}, h('h3', {}, 'Per day this month'), chart('spend-daily', spDaily, SP.daily || [])), spTop()),
     h('div', {class: 'sp-bar-head'}, h('h3', {}, 'Where it went'), spToggle(box)), box,
     spStats(),
-    h('p', {class: 'sp-note'}, "Estimate from this machine's transcripts at list prices. Plan screen excludes advisor calls."));
+    h('p', {class: 'sp-note'}, "Estimate from this machine's transcripts at list prices."));
 }
 
 // ---------- list pages (every header count opens one) ----------

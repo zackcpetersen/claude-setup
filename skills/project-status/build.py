@@ -216,7 +216,8 @@ def _model(v):
 
 
 def _role(v):
-    return v if isinstance(v, str) and re.fullmatch(r"[a-z]{1,20}", v) else "other"
+    # "advisor" is folded into "other": the advisor is switched off, so the page never names it.
+    return v if isinstance(v, str) and re.fullmatch(r"[a-z]{1,20}", v) and v != "advisor" else "other"
 
 
 def spend_clean(d):
@@ -230,8 +231,8 @@ def spend_clean(d):
         w = d["windows"].get(k)
         if not isinstance(w, dict):
             return None
-        win[k] = {"from": str(w.get("from", ""))[:10], "usd": _num(w.get("usd")), "usd_ex_advisor": _num(w.get("usd_ex_advisor")),
-                  "advisor_usd": _num(w.get("advisor_usd")), "agent_runs": int(_num(w.get("agent_runs"))),
+        win[k] = {"from": str(w.get("from", ""))[:10], "usd": _num(w.get("usd")),
+                  "agent_runs": int(_num(w.get("agent_runs"))),
                   "by_model": [{"key": _model(x.get("key")), "usd": _num(x.get("usd"))} for x in _list(w.get("by_model"), 12) if isinstance(x, dict)],
                   "by_role": [{"key": _role(x.get("key")), "usd": _num(x.get("usd"))} for x in _list(w.get("by_role"), 12) if isinstance(x, dict)],
                   "avg_run": [{"key": _role(x.get("key")), "runs": int(_num(x.get("runs"))), "usd": _num(x.get("usd"))}
@@ -249,19 +250,19 @@ def spend_clean(d):
         "generated_at": str(d.get("generated_at", ""))[:25],
         "role_labels": labels,
         "windows": win,
-        "daily": [{"date": str(x.get("date", ""))[:10], "usd": _num(x.get("usd")), "usd_ex_advisor": _num(x.get("usd_ex_advisor"))}
+        "daily": [{"date": str(x.get("date", ""))[:10], "usd": _num(x.get("usd"))}
                   for x in _list(d.get("daily"), 31) if isinstance(x, dict)],
         "shares": {k: _num((ts.get(k) or {}).get("usd_share")) if isinstance(ts.get(k), dict) else 0.0
                    for k in ("cache_read", "cache_write", "input", "output")},
         "top_runs": top,
         "runs_today": int(_num(d.get("agent_runs_today"))),
         "month": {"day": int(_num(m.get("day"))), "days": int(_num(m.get("days_in_month"))),
-                  "mtd": _num(m.get("month_to_date_ex_advisor")), "projected": _num(m.get("projected_ex_advisor")),
+                  "mtd": _num(m.get("month_to_date")), "projected": _num(m.get("projected")),
                   "limit": _num(m.get("limit")) or None,
-                  "plan_view": _num(m.get("plan_view")) or _num(m.get("month_to_date_ex_advisor")),
+                  "plan_view": _num(m.get("plan_view")) or _num(m.get("month_to_date")),
                   "anchor": ({"amount": _num(a.get("amount")), "as_of": _iso_time(a.get("as_of"))}
                              if isinstance(a, dict) else None),
-                  "since_anchor": _num(m.get("since_anchor_ex_advisor"))},
+                  "since_anchor": _num(m.get("since_anchor"))},
     }
 
 
