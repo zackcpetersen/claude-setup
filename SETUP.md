@@ -108,6 +108,18 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
+- 2026-12-28: The `layered` standup has a new format. Work is grouped
+  by project, each with a one-line description from its Context card.
+  Each project shows its 2 biggest pieces of work, with ticket and PR
+  links and a one-sentence update; the rest sit in a folded Also list.
+  Each piece's Context toggle now holds Why, Affects, Now, Risk (low,
+  medium or high) and If asked (a likely question with a sourced
+  answer); the Project line moved up to the project heading. The
+  standup also leaves out personal setup work and private decisions
+  with your manager. Per machine, optional: add
+  `- Standup never name: <keys or "<repo> PR <number>">` to
+  `~/.claude/config/board.md` for items that must never be named.
+
 - 2026-12-28: The board's standup has a third style, `layered`: one
   item per project, each a bold line to say aloud plus a folded Context
   toggle (the bigger project, why, what it affects, what is next), taken

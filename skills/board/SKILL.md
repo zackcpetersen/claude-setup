@@ -58,8 +58,8 @@ Needs, per section:
 - drafts-check: user_name, today, slack_user_id, email_address, scratchpad_url
 - source-check: user_name, today, slack_user_id, tracker_site, tracker_mcp_prefix, overdue_deliveries, due_asks
 - tidy-board-check: user_name, today, today_row, projects, carry_flag_days, loose_ends, loose_ends_age
-- standup-builder: user_name, standup_style, tracker_epics, github_org, prev_rollover_time, projects, prev_done_today, report_files, confirmed_goal, carried_needs_you, blocked_rows
-- standup-refresh: user_name, standup_style, row_url, github_org, projects
+- standup-builder: user_name, standup_style, ticket_link_format, never_name, tracker_epics, github_org, prev_rollover_time, projects, prev_done_today, report_files, confirmed_goal, carried_needs_you, blocked_rows
+- standup-refresh: user_name, standup_style, ticket_link_format, never_name, row_url, github_org, projects
 - board-writer: user_name, today, mode, row_url, scratchpad_url, board_page, poll_files, writer_inputs
 - Planner, Implementer, Reviewer, PR agent: ticket, worktree_path, repo, plus ticket_url (Reviewer), approval_notes (Implementer), approved_files (PR agent)
 
@@ -70,6 +70,8 @@ Placeholder sources (board config means `~/.claude/config/board.md`, or on older
 | `user_name` | `git config user.name`, or a name line in `~/.claude/CLAUDE.md` if present |
 | `tracker_site`, `tracker_mcp_prefix` | the `### Issue Tracker` section of `~/.claude/CLAUDE.md` |
 | `ticket_url` | that section's ticket URL format |
+| `ticket_link_format` | that section's ticket URL format as written, with its placeholder left in; empty when there is none |
+| `never_name` | the `Standup never name` line of board config (ticket keys and `<repo> PR <number>` entries), comma separated; `none` when missing |
 | `master_session_name` | this session's name from `ListAgents` |
 | `since_date` | the previous row's Date, else 7 days ago |
 | `today` | local `date +%F` |
