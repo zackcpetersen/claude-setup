@@ -121,10 +121,16 @@ than 6 months.
 - 2026-12-28: Prompt audit fixes. The sub-agent rules appender now says
   to end a turn with `sent` only when running in the background or as a
   teammate, and the playbook prefers the worktree script over built-in
-  worktree isolation. Per machine: run ./update.sh; reinstall
-  model-discipline (version 1.2.4) and restart. Optional: the CLAUDE.md
-  template's "Interview me" line now starts "in the main session", so
-  copy that into `~/.claude/CLAUDE.md` if you want it.
+  worktree isolation. `wait-for pr --standing` now also needs every
+  review comment answered (no unresolved review thread, no reviewer
+  still at changes requested) before it reports `standing=ok`. Per
+  machine: run ./update.sh; reinstall model-discipline (version 1.2.4)
+  and restart. Optional: copy three CLAUDE.md template changes into
+  `~/.claude/CLAUDE.md` if you want them: "Interview me" now starts "in
+  the main session", the Standing default covers every reversible
+  question with a recommended option and points at the board skill's
+  "Still the user's" list, and a repo's own rules for code comments and
+  engineering docs win over the plain-English default.
 
 - 2026-12-21: The model-discipline SessionStart rules block is now
   headed `## Working with sub-agents`, so it no longer shares the

@@ -116,9 +116,14 @@ class StandingMergeTests(Base):
             "- Connectors: slack mcp__slack__",
             '- Connectors: slack mcp__slack__\n- Merge standing yes: on <!-- note -->\n- Risk signal: label risky, label risk: medium, safe label risk: low, template "Risk: High", safe template "Risk: Low"'))
 
-    def run_standing(self, v=None, author="me", me="me", reviews=None, labels=(), body="", checks=None, raw_reviews=None):
+    def run_standing(self, v=None, author="me", me="me", reviews=None, labels=(), body="", checks=None, raw_reviews=None,
+                     threads=(), total=None, raw_threads=None):
         reviews = [("rev", "User", "APPROVED", H1)] if reviews is None else reviews
+        nodes = [{"isResolved": r} for r in threads]
+        gql = {"data": {"repository": {"pullRequest": {"reviewThreads": {
+            "totalCount": len(nodes) if total is None else total, "nodes": nodes}}}}}
         table = {
+            "api graphql": raw_threads if raw_threads is not None else gql,
             "author,labels,body": {"author": {"login": author}, "labels": [{"name": n} for n in labels], "body": body},
             "api user": me + "\n",
             "/reviews": raw_reviews if raw_reviews is not None else "\n".join("\t".join(r) for r in reviews) + "\n",
@@ -174,6 +179,25 @@ class StandingMergeTests(Base):
     def test_unreadable_reviews_fail_closed(self):
         out = self.run_standing(raw_reviews=W.subprocess.CalledProcessError(1, "gh"))
         self.assertTrue(out.endswith("standing=no:unreadable"))
+
+    def test_unresolved_review_thread_blocks(self):
+        self.assertTrue(self.run_standing(threads=[True, False]).endswith("standing=no:unresolved-threads"))
+
+    def test_resolved_review_threads_pass(self):
+        self.assertEqual(self.run_standing(threads=[True, True]), f"READY 7 {H1} approved standing=ok risk=none")
+
+    def test_changes_requested_by_anyone_blocks_until_they_approve(self):
+        bot = ("scanner", "Bot", "CHANGES_REQUESTED", H2)
+        out = self.run_standing(reviews=[("rev", "User", "APPROVED", H1), bot])
+        self.assertTrue(out.endswith("standing=no:changes-requested"))
+        later = ("scanner", "Bot", "APPROVED", H1)
+        self.assertTrue(self.run_standing(reviews=[("rev", "User", "APPROVED", H1), bot, later]).endswith("standing=ok risk=none"))
+
+    def test_unreadable_or_partial_threads_fail_closed(self):
+        self.assertTrue(self.run_standing(raw_threads=W.subprocess.CalledProcessError(1, "gh")).endswith("standing=no:unreadable"))
+        self.assertTrue(self.run_standing(raw_threads={"data": None}).endswith("standing=no:unreadable"))
+        # a second page of threads is never read: a clean first page with more behind it fails closed
+        self.assertTrue(self.run_standing(threads=[True], total=150).endswith("standing=no:unreadable"))
 
     def test_needs_the_config_line(self):
         self.cfg_path.write_text(CFG_MD.format(tmp=self.tmp))
