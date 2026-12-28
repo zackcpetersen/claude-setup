@@ -108,6 +108,17 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
+- 2026-12-28: The board's standup has a third style, `layered`: one
+  item per project, each a bold line to say aloud plus a folded Context
+  toggle (the bigger project, why, what it affects, what is next), taken
+  from a new `## Context card` at the top of each project page. Missing
+  context reads `Context not recorded` and the session asks you for it.
+  It needs the `Projects data source` line; without it the standup
+  stays short. Existing project pages have no card yet, so the first
+  layered days ask about every active project. Per machine, optional:
+  add `- Standup style: layered` to `~/.claude/config/board.md`;
+  remove it to go back to short.
+
 - 2026-12-21: The model-discipline SessionStart rules block is now
   headed `## Working with sub-agents`, so it no longer shares the
   heading the sub-agent rules appender looks for. Per machine: run
