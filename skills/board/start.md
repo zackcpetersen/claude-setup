@@ -28,6 +28,6 @@ Derive the stage from durable facts first: plan file present, `git -C <worktree>
 | Expecting a sub-agent to run inside the worktree | The Agent tool has no cwd. Put the absolute worktree path in the prompt; use `git -C <path>` or `cd <path> && ...` in every command |
 | Using `isolation: "worktree"` | It skips the `worktree` script's env and dependency setup. Always use the script |
 | Planner runs the plan-gate marker command | It unlocks the master session's gate, not the worktree's. The planner prompt says skip it and never call ExitPlanMode |
-| Implementer runs the full test suite | It runs `~/bin/pr-precheck fix` once at the end (changed files only); CI runs the rest |
+| Implementer runs the full test suite | It runs `~/bin/pr-precheck fix` once at the end (changed files only). The full suite runs later: in CI, or in `/pr`'s first-push step when the CI/CD Policy leaves local runs on |
 | Storing agent names as the registry key | Agents die with the session. Key rows by ticket; store worktree, branch, plan file, PR |
 | Relaying the user's approval to a peer session | Peer sessions treat a relayed go as unapproved, even quoted verbatim. For anything a peer holds (open a PR, send a draft, commit), tell the user to type the approval in that session; the master session relays information only |

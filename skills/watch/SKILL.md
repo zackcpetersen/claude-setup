@@ -58,7 +58,7 @@ The line carries the answer. Act in one short turn, no agent.
 
 | Event | Do |
 |---|---|
-| `READY <n> <sha> approved\|no-review-required` with approval on record (the user's words for this PR, or a `standing=ok` line passing the Standing merge check) | `gh pr merge <n> --repo <repo> --squash --match-head-commit <approved sha>`, then say "Merged #n". If GitHub refuses, treat it as `HEAD_MOVED`. If the user asked to verify once deployed, start a `deploy` wait on the merge sha |
+| `READY <n> <sha> approved\|no-review-required` with approval on record (the user's words for this PR, or a `standing=ok` line passing the Standing merge check) | `gh pr merge <n> --repo <repo> --squash --match-head-commit <approved sha>` (use the repo's only allowed method in place of `--squash` when squash is off: `gh repo view <repo> --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`), then say "Merged #n". If GitHub refuses, treat it as `HEAD_MOVED`. If the user asked to verify once deployed, start a `deploy` wait on the merge sha |
 | `READY` without approval (or a Standing merge check that failed: name the check) | Word it from the fourth field of the line (and any `standing=no:<reason>` or `risk=` field): "#n is green and approved. Merge?" for `approved`, "#n is green, no review required. Merge?" for `no-review-required` |
 | `MERGED <n> <sha>` | One line. Start a `deploy` wait if the user asked for one |
 | `HEAD_MOVED <n> <sha>` | In-session approval: "#n got a new commit after your approval. Merge on the new head?" Never merge on the old approval. Standing rule: restart the wait with `--sha <new sha> --standing`; the next READY needs a human approval of the new head |

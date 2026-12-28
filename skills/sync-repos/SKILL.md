@@ -5,7 +5,7 @@ description: Use when the user asks to sync, update or pull main across their re
 
 # Sync repos
 
-Brings every configured local checkout up to date with `origin/main`, safely. It only ever fast-forwards: it never rebases, resets, force-checks-out, or drops a stash, so local edits are never lost.
+Brings every configured local checkout up to date with its default branch on origin (`origin/<default>`, usually `origin/main`), safely. It only ever fast-forwards: it never rebases, resets, force-checks-out, or drops a stash, so local edits are never lost.
 
 ## Config
 
@@ -22,9 +22,9 @@ If the file is missing, say so, point at the example, and stop. Expand `~` yours
 Run each command as its own Bash call with `git -C <repo>`, one repo at a time.
 
 1. Record the starting point: current branch (`git -C <repo> branch --show-current`), `git -C <repo> rev-parse --short HEAD`, and `git -C <repo> status --porcelain` (non-empty means a dirty tree).
-2. `git -C <repo> fetch origin`.
-3. Not on main: check whether the branch's PR was merged with `gh pr view <branch> --repo <owner/repo> --json state -q .state` (run from inside the repo if the repo name is unknown). If it says `MERGED` and the tree is clean, `git -C <repo> checkout main`. Otherwise stay on the branch and flag it.
-4. On main: `git -C <repo> merge --ff-only origin/main`. If it fails (local commits on main, or a dirty file in the way), leave everything as it is and flag `ff failed`.
+2. `git -C <repo> fetch origin`, then read the default branch once: `git -C <repo> symbolic-ref --short refs/remotes/origin/HEAD` (it prints `origin/<default>`; if it fails, run `git -C <repo> remote set-head origin --auto` and read it again).
+3. Not on `<default>`: check whether the branch's PR was merged with `gh pr view <branch> --repo <owner/repo> --json state -q .state` (run from inside the repo if the repo name is unknown). If it says `MERGED` and the tree is clean, `git -C <repo> checkout <default>`. Otherwise stay on the branch and flag it.
+4. On `<default>`: `git -C <repo> merge --ff-only origin/<default>`. If it fails (local commits on `<default>`, or a dirty file in the way), leave everything as it is and flag `ff failed`.
 5. Note what came in: compare old and new sha with `git -C <repo> diff --name-only <old>..<new>` and flag lock file changes (`*.lock`, `package-lock.json`, `pnpm-lock.yaml`, `poetry.lock`, `Gemfile.lock`) and new migrations (added files under any `migrations/` or `db/migrate/` directory, `--diff-filter=A`).
 
 ## Output
@@ -34,9 +34,9 @@ One table, nothing else unless something needs the user:
 | repo | old sha | new sha | flags |
 |---|---|---|---|
 | repo-one | a1b2c3d | e4f5a6b | lock file changed, migrations added |
-| repo-two | 1234567 | 1234567 | not on main (feature-x, PR open) |
+| repo-two | 1234567 | 1234567 | not on default (feature-x, PR open) |
 
-Flags: `lock file changed`, `migrations added`, `dirty tree`, `not on main`, `ff failed`, `not a git repo`. Under the table, one line per flag the user should act on (for example "migrations added in repo-one: run them before starting the app").
+Flags: `lock file changed`, `migrations added`, `dirty tree`, `not on default`, `ff failed`, `not a git repo`. Under the table, one line per flag the user should act on (for example "migrations added in repo-one: run them before starting the app").
 
 ## Never
 

@@ -214,7 +214,6 @@ Pass `model` on every dispatch. Planner, implementer, reviewer, pr agent: opus. 
 | Blocking the page write on a peer session reply | Replies can be held or expire. Write with the last known answer |
 | Firing board edits with `allow_async: true` | They can fail silently and leave the page stale. Always `allow_async: false`, and re-fetch before a `replace_content` |
 | Asking before a memory correction | Apply it and report it in one line |
-| Creating an hourly Slack sweep cron | Retired. Rollover starts `~/bin/wait-for slack`; sync carries the NUDGE? and PROPOSE jobs |
 | Drafting a reply that asserts the state of someone else's PRs or blockers from the board's own notes | Check the primary source first (Epic PRs by others, `gh pr view`, the thread) or ask them; notes older than a business day are snapshots |
 | Tracking alerts, monitors or error-tracker issues when the user is not on call | Read the `Oncall` flag; `no` means alert channels are not read and alert items never reach the page |
 | Asking the user for a login or VPN mid-day, or listing a login as a TODO instead of running it | The access check runs the `daily-auth` skill at the start of the day, which runs every fix itself (the user approves the prompt); the board adds checks for the day's environments. Only fixes that cannot run from the session go under Your TODOs |

@@ -15,7 +15,7 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `skills/reviewing-prs/` | `reviewing-prs` skill - the review rules both `review-pr` and `pr` read first | `~/.claude/skills/` (symlink) |
 | `skills/review-pr/` | `review-pr` skill - review a teammate's PR, approve or comment with per-comment approval | `~/.claude/skills/` (symlink) |
 | `skills/daily-auth/` | `daily-auth` skill - check and fix every login the day needs, from `~/.claude/auth-checks.json` | `~/.claude/skills/` (symlink) |
-| `skills/sync-repos/` | `sync-repos` skill - fast-forward every repo in `~/.claude/sync-repos.json` to `origin/main` | `~/.claude/skills/` (symlink) |
+| `skills/sync-repos/` | `sync-repos` skill - fast-forward every repo in `~/.claude/sync-repos.json` to its default branch on origin | `~/.claude/skills/` (symlink) |
 | `skills/project-status/` | `project-status` skill - a one-screen project status page (one "Do this first" card, up next, running without you, wins today, parked, project rings) built from a data file and published as a private Artifact | `~/.claude/skills/` (symlink) |
 | `skills/watch/` | `watch` skill - background waits on PRs, deploys and Dagster runs that wake the session once, plus a cheap 5-minute Slack poll that wakes the session only when you are messaged | `~/.claude/skills/` (symlink) |
 | `skills/meeting-capture/` | `meeting-capture` skill - turn one recorded meeting into tracked board items, memory and a short notes file | `~/.claude/skills/` (symlink) |
@@ -118,6 +118,13 @@ than 6 months.
   layered days ask about every active project. Per machine, optional:
   add `- Standup style: layered` to `~/.claude/config/board.md`;
   remove it to go back to short.
+- 2026-12-28: Prompt audit fixes. The sub-agent rules appender now says
+  to end a turn with `sent` only when running in the background or as a
+  teammate, and the playbook prefers the worktree script over built-in
+  worktree isolation. Per machine: run ./update.sh; reinstall
+  model-discipline (version 1.2.4) and restart. Optional: the CLAUDE.md
+  template's "Interview me" line now starts "in the main session", so
+  copy that into `~/.claude/CLAUDE.md` if you want it.
 
 - 2026-12-21: The model-discipline SessionStart rules block is now
   headed `## Working with sub-agents`, so it no longer shares the
@@ -448,7 +455,7 @@ Notes:
 
 - **Remove any hand-pasted `Agent|Task` entry from `hooks.PreToolUse` in `~/.claude/settings.json`.** Earlier versions of this file told you to wire the guard in by hand. A plugin hook and an identical settings.json hook both fire, so leaving the old entry runs the guard twice.
 - `CLAUDE_EXPENSIVE_MODEL_PREFIX` sets which session model the guard polices. Default `claude-fable`; set it to `claude-opus` if opus is your top tier.
-- **The session model is a user-settings value; no plugin can set it.** If you want the top model by default, put `"model": "claude-fable-5-1[1m]"` in `~/.claude/settings.json` yourself.
+- **The session model is a user-settings value; no plugin can set it.** If you want the top model by default, put `"model": "claude-fable-5-2[1m]"` in `~/.claude/settings.json` yourself.
 - Both the local-path and GitHub registrations use the marketplace name `claude-setup`, so run `/plugin marketplace remove claude-setup` before switching between them.
 - Installed plugins are cached copies under `~/.claude/plugins/cache/`, not live links. After editing the guard, run `/plugin marketplace update claude-setup`, then uninstall and reinstall (`/plugin uninstall model-discipline@claude-setup`, `/plugin install model-discipline@claude-setup`) - `plugin update` and a bare `install` are no-ops while the version in `plugin.json` is unchanged. Or run `claude --plugin-dir ~/Projects/claude-setup/plugins/model-discipline` while you iterate. `update.sh` reports when the cache has drifted.
 

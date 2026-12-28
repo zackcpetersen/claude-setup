@@ -91,7 +91,7 @@ Work through each blocker using the action matrix below.
 
 #### Review Comments / Requested Changes
 
-**Read every comment on the PR - from humans AND bots (CodeRabbit, Copilot, Codecov, Sentry, security scanners, etc.). Bot comments count.** A PR with unaddressed bot review comments is NOT ready to merge.
+Read every comment on the PR, from people and bots alike (CodeRabbit, Copilot, Codecov, Sentry, security scanners). Bots often catch real bugs, so a PR with an unaddressed bot comment is not ready to merge.
 
 1. Pull all comment surfaces:
    ```bash
@@ -104,7 +104,7 @@ Work through each blocker using the action matrix below.
    # Review summaries (approvals, change requests, bot review bodies)
    gh api repos/{owner}/{repo}/pulls/<number>/reviews --paginate
    ```
-2. Build a complete list of unresolved comments across all three surfaces. Do not skip a comment because it came from a bot - bots routinely flag real bugs, security issues, and style problems.
+2. Build a complete list of unresolved comments across all three surfaces.
 3. For each unresolved comment, classify it. Code changes follow Safety Rule 4; replies, dismissals and nit choices always need the user's yes:
    - Code change requested → when the user's standing instructions cover pushing fixes to their own PRs, make it; otherwise describe the proposed change to the user, get approval, then make it.
    - Question → draft a response and run it by the user before posting.
@@ -153,13 +153,13 @@ If a PR has been waiting for review for more than 3 business days with no activi
 
 **Before declaring "ready to merge", verify every comment on the PR is addressed.** Run the comment scan from the "Review Comments / Requested Changes" section above and confirm:
 
-- Zero unresolved inline review comments (from humans OR bots like CodeRabbit, Copilot, Codecov)
+- Zero unresolved inline review comments (from people or bots like CodeRabbit, Copilot, Codecov)
 - Zero unanswered questions on the PR thread
 - Every bot review with `CHANGES_REQUESTED` or actionable findings has been triaged (code changes per Safety Rule 4; replies, dismissals and nit choices with the user)
 
-If any comments remain unaddressed, this PR is NOT ready to merge - route it through the Review Comments flow first (its step 3 says which items need the user's yes).
+If any comments remain unaddressed, this PR is not ready to merge - route it through the Review Comments flow first (its step 3 says which items need the user's yes).
 
-Once comments are clear AND CI is green AND the PR is approved, do not merge from here. When a `watch` wait with the Standing merge check runs on this PR, say "ready; the watch merges it if the standing check passes". Otherwise surface it to the user:
+Once comments are clear, CI is green and the PR is approved, do not merge from here. When a `watch` wait with the Standing merge check runs on this PR, say "ready; the watch merges it if the standing check passes". Otherwise surface it to the user:
 > "PR #<number> - **<title>** is approved, all checks are passing, and all comments (including bot reviews) are addressed. Ready to merge. Should I go ahead?"
 
 ---
