@@ -8,7 +8,7 @@
 - This file wins, then the config files in `~/.claude/config/`, then a skill or command for its own steps, then memory. Memory never loosens a skill's rule or a script's check. A one-off "this overrides" from me beats all of them, for that one case only.
 
 ## Keeping these rules clean
-- What lives where: this file holds behaviour rules, plus machine values in the FILL IN spots. Config files hold personal switches and values. Skills, commands and output styles hold generic procedures with no names. Memory holds the why, people, ids and project facts, and only a pointer once a skill holds the rule. Plugins and hooks hold what must be enforced.
+- What lives where: this file holds behaviour rules, plus machine values in the FILL IN spots. Config files hold personal switches and values. Skills, commands and output styles hold generic procedures with no names. The only exception: a personal voice skill (`write-as-<owner>`) may carry its owner's name. Memory holds the why, people, ids and project facts, and only a pointer once a skill holds the rule. Plugins and hooks hold what must be enforced.
 - Before adding a rule, find its home and edit or replace it there. Never append a dated one-off below it. History goes to a history file that is not loaded. A machine-only rule goes in `local-rules.md` in the config folder.
 - Which rule wins and what always comes to me each have one home: `## Which rule wins` above and the Always ask list in Communication Style. Point to them; never copy them.
 - When the weekly tidy report says `Setup audit: due`, offer to run the `setup-audit` skill. Run `setup-lint` after any batch of rule edits.

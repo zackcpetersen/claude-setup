@@ -47,6 +47,15 @@ class RepoChecks(Tmp):
         hits = L.private_token_hits(self.repo, ["skills/a/SKILL.md", "skills/b/SKILL.md", "bin/notes.md"], ["Pat"])
         self.assertEqual(hits, ["skills/a/SKILL.md:1: ZZ-4242", "skills/a/SKILL.md:1: C0ABCDEFGHJ", "skills/a/SKILL.md:1: Pat"])
 
+    def test_voice_skill_may_name_only_its_owner(self):
+        self.write(self.repo / "skills/write-as-pat/SKILL.md", "Write as Pat Doe. Ask Sam. ZZ-4242.\n")
+        self.write(self.repo / "skills/other/SKILL.md", "Write as Pat.\n")
+        self.write(self.repo / "skills/write-as-sam/SKILL.md", "Write as Pat.\n")
+        files = ["skills/write-as-pat/SKILL.md", "skills/other/SKILL.md", "skills/write-as-sam/SKILL.md"]
+        hits = L.private_token_hits(self.repo, files, ["Pat", "Pat Doe", "Sam"])
+        self.assertEqual(hits, ["skills/write-as-pat/SKILL.md:1: ZZ-4242", "skills/write-as-pat/SKILL.md:1: Sam",
+                                "skills/other/SKILL.md:1: Pat", "skills/write-as-sam/SKILL.md:1: Pat"])
+
     def test_canonical_copies(self):
         canon = {"### Merge rule": "skills/home/SKILL.md"}
         self.write(self.repo / "skills/home/SKILL.md", "### Merge rule\n- a\n")

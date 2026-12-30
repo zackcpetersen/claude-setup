@@ -178,6 +178,16 @@ def section_ref_hits(root, files):
 
 # ---------- new checks ----------
 
+VOICE_SKILL = re.compile(r"skills/write-as-([a-z]+)/")
+
+
+def voice_skill_owner(rel):
+    """The one exception to the no-names rule: a personal voice skill, `skills/write-as-<owner>/`, may carry its
+    owner's name (a private name whose first word is <owner>). Every other name still counts there."""
+    m = VOICE_SKILL.match(rel)
+    return m.group(1) if m else None
+
+
 def private_token_hits(root, files, names=()):
     """Ticket keys, chat ids and configured private names inside generic files (skills, commands, styles, plugins)."""
     hits = []
@@ -185,10 +195,11 @@ def private_token_hits(root, files, names=()):
     for rel in files:
         if not rel.startswith(("skills/", "commands/", "output-styles/", "plugins/")):
             continue
+        owner = voice_skill_owner(rel)
         for i, line in lines(root, rel):
             found = [m.group(0) for m in TICKET.finditer(line) if m.group(1) not in NOT_TICKETS]
             found += CHAT_ID.findall(line)
-            found += [n for n, w in words if w.search(line)]
+            found += [n for n, w in words if w.search(line) and n.split()[0].lower() != owner]
             hits += [f"{rel}:{i}: {tok}" for tok in found]
     return hits
 
