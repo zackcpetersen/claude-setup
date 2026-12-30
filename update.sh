@@ -100,9 +100,22 @@ if [[ -n "$baks" ]]; then
   echo
 fi
 
+installed_cache() {  # the folder of the installed version: installed_plugins.json, else the newest cached version
+  python3 - "$1@claude-setup" "$HOME/.claude/plugins/installed_plugins.json" 2>/dev/null <<'PY' && return
+import json, sys
+entries = json.load(open(sys.argv[2])).get("plugins", {}).get(sys.argv[1]) or []
+import os
+path = next((e.get("installPath") for e in entries if e.get("installPath")), None)
+if not path or not os.path.isdir(path):
+    sys.exit(1)
+print(path.rstrip("/") + "/")
+PY
+  ls -d "$HOME"/.claude/plugins/cache/claude-setup/"$1"/*/ 2>/dev/null | sort -V | tail -1 || true
+}
+
 for plugin_dir in "$REPO_DIR"/plugins/*/; do
   plugin="$(basename "$plugin_dir")"
-  cache="$(ls -d "$HOME"/.claude/plugins/cache/claude-setup/"$plugin"/*/ 2>/dev/null | head -1 || true)"
+  cache="$(installed_cache "$plugin")"
   if [[ -n "$cache" ]] && ! diff -rq -x .in_use "$cache" "$REPO_DIR/plugins/$plugin" >/dev/null 2>&1; then
     echo "== $plugin plugin: installed cache differs from the repo =="
     diff -rq -x .in_use "$cache" "$REPO_DIR/plugins/$plugin" 2>/dev/null | sed 's/^/  /' || true

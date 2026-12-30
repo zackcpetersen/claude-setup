@@ -150,7 +150,7 @@ class Local(FakeRepo):
             "env": {"API_TOKEN": "sekret-value-123"},
             "enabledPlugins": {"guard@claude-setup": True, "other@market": True},
             "hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "SECRET=sekret-two /x/y/my-hook.sh --pass sekret-three"}]}]}}))
-        out = self.root / "local.md"
+        out = self.root / "new" / "folder" / "local.md"  # --out makes its folder
         rc, _ = self.run_map("--local", "--home", str(self.home), "--out", str(out))
         self.assertEqual(rc, 0)
         text = out.read_text()
