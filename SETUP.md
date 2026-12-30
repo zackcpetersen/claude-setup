@@ -19,6 +19,7 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `skills/project-status/` | `project-status` skill - a one-screen project status page (one "Do this first" card, up next, running without you, wins today, parked, project rings) built from a data file and published as a private Artifact | `~/.claude/skills/` (symlink) |
 | `skills/watch/` | `watch` skill - background waits on PRs, deploys and Dagster runs that wake the session once, plus a cheap 5-minute Slack poll that wakes the session only when you are messaged | `~/.claude/skills/` (symlink) |
 | `skills/meeting-capture/` | `meeting-capture` skill - turn one recorded meeting into tracked board items, memory and a short notes file | `~/.claude/skills/` (symlink) |
+| `skills/setup-audit/` | `setup-audit` skill - deep audit of the whole setup and the machine's local rules for contradictions, copies and one-offs | `~/.claude/skills/` (symlink) |
 | `output-styles/direct.md` | "Direct" output style - answer first, plain english, no hedging | `~/.claude/output-styles/` (symlink) |
 | `output-styles/momentum.md` | "Momentum" output style - Direct plus progress tracking and one next action | `~/.claude/output-styles/` (symlink) |
 | `output-styles/tldr.md` | "TLDR" output style - 1-3 sentences, expands only on request | `~/.claude/output-styles/` (symlink) |
@@ -30,6 +31,7 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `bin/pr-precheck` | Lints changed files with autocorrect and runs only their tests, once before the first push; also a read-only `report` and a pre-push `hook` mode (Python 3 standard library; tests in `bin/tests/`) | `~/bin/` (symlink) |
 | `bin/status-feeds` | Refreshes the status page's GitHub and Slack inbox data on a schedule, no model in the loop (Python 3 standard library; tests in `bin/tests/`) | `~/bin/` (symlink) |
 | `bin/eng-stats` | Caches the org's pull requests and writes `feeds/stats.json` for the status page (aggregates for you and your team, shown on the status page's Stats page) once a day, no model in the loop (Python 3 standard library; tests in `bin/tests/`) | `~/bin/` (symlink) |
+| `bin/setup-lint` | Fast no-AI check for rule drift, run by the tests and the weekly tidy | `~/bin/` (symlink) |
 | `bin/worktree-config.example.json` | Starter config for `worktree` | copy + edit, see below |
 | `config/*.example.*` | Per-skill config examples (board, watch, tidy, writing voice, meeting-capture, optional self-review and pr-precheck) | the five skill `.md` files are copied to `~/.claude/config/` when absent, see below |
 | `plugins/model-discipline/` | `model-discipline` plugin - the agent-model-guard hook, a SessionStart rules block, and the `playbook` skill | `/plugin install`, see section 4 |
@@ -541,3 +543,7 @@ For the plugins, open a fresh session and check:
 - `python3 -m pytest bin/tests/test_tidy.py` passes (or `python3 -m unittest bin/tests/test_tidy.py` without pytest).
 
 If you set this repo up before the plugin existed, delete the leftover `~/bin/agent-model-guard` symlink by hand - `install.sh` no longer creates it, but it also never removes links it has stopped iterating over.
+
+## Keeping the setup clean
+
+This repo is the core rule set; a machine may add declared local rules on top. How it stays cohesive (the write-time rule, `bin/setup-lint`, the `setup-audit` skill and the weekly tidy reminder) is in README.md, Keeping the setup clean.
