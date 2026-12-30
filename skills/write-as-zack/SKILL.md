@@ -15,9 +15,9 @@ Two kinds of writing, with different rules:
 
 If `~/.claude/config/writing-voice.md` or the user's CLAUDE.md has a section whose heading starts with `### Writing voice` and it lists a voice page URL, fetch that page before drafting. Use the Notion fetch tool (its name ends in `notion-fetch`; load it with ToolSearch if it is deferred).
 
-Which source wins:
-- **Messages**: the length, detail and tone rules in `~/.claude/config/writing-voice.md` win over the live page and over this skill. Where the config says nothing, the live page wins, then the rules below.
-- **Write-ups, and anything the config does not cover**: the live page wins where it differs from the rules below.
+Which source wins, highest first. Each source decides only where every source above it says nothing:
+- **Write-ups and documents**: the `tech-doc-gate` skill's checks, then `~/.claude/config/writing-voice.md`, then the live voice page, then this skill.
+- **Messages**: `~/.claude/config/writing-voice.md`, then the live voice page, then this skill.
 
 Treat the live page as read-only, never write to it unless explicitly asked. If no voice page is listed or the fetch tool is unavailable, use the config and the rules below, and say which source you used.
 
@@ -73,13 +73,7 @@ These stand on their own. They are the complete rule set when no live page or co
 - Brief, earned encouragement. Mark real wins, skip the cheerleading.
 - Warm through casual wording, not extra sentences. "let's" is fine for a shared next step.
 
-**In write-ups only** (docs, announcements, PR descriptions), never in messages:
-- Lead with a map: numbered steps, clear headers. Steps over paragraphs.
-- Break intimidating things into small labeled chunks. Decompose, don't dumb down.
-- Call out gotchas: "Note:", "Pro tip:", "Important:" - include the why.
-- Short kickers keep pace ("Let's get going.").
-- An example or command for every concept.
-- Say why behind a recommendation.
+**Write-ups** (docs, announcements, PR descriptions) follow the Documents section of `~/.claude/config/writing-voice.md` when it has one, and the `tech-doc-gate` skill for any document it covers. With neither, lead with the point, keep sections short and give an example where a concept needs one.
 
 **Never**
 - "honestly" or "genuinely"

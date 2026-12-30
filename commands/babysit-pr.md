@@ -27,7 +27,7 @@ You handle ongoing PR health across all open PRs:
 
 You do NOT:
 - Push fixes while a required check is still pending (the CI batch rule, Failing CI step 2)
-- Merge PRs without explicit user confirmation
+- Merge PRs (the `watch` skill does that, under its own rules)
 - Force-push, except as Safety Rule 2 allows
 - Skip CI checks or bypass branch protections
 
@@ -105,10 +105,11 @@ Work through each blocker using the action matrix below.
    gh api repos/{owner}/{repo}/pulls/<number>/reviews --paginate
    ```
 2. Build a complete list of unresolved comments across all three surfaces. Do not skip a comment because it came from a bot - bots routinely flag real bugs, security issues, and style problems.
-3. For each unresolved comment, classify it. Code changes follow Safety Rule 4; replies, dismissals and nit choices always need the user's yes:
-   - Code change requested → when the user's standing instructions cover pushing fixes to their own PRs, make it; otherwise describe the proposed change to the user, get approval, then make it.
+3. For each unresolved comment, classify it. Pushing a code change follows Safety Rule 4. Dismissing a finding or posting a reply on GitHub always needs the user's yes; ask through the question tool, never as a plain-text question:
+   - Suggestion the reviewer marks as recommended (person or bot) → make the change without asking about it (the push still follows Safety Rule 4). Ask only when it is a real tradeoff.
+   - Other code change requested → when the user's standing instructions cover pushing fixes to their own PRs, make it; otherwise describe the proposed change to the user, get approval, then make it.
    - Question → draft a response and run it by the user before posting.
-   - Nit / style / subjective → ask the user whether to address or dismiss.
+   - Nit / style / subjective that is not marked recommended → address it when it is cheap and clearly right; dismissing it needs the user's yes.
    - False positive (especially common from bots) → propose dismissing it with a brief reply, get user sign-off.
 4. Once the changes are made (with the approvals step 3 asks for), use `/pr` to commit and push.
 5. Draft a reply to each comment confirming what was changed (or why it was dismissed), following the `reviewing-prs` skill's rule for replies on your own PR (one line, thankful). Show the replies and post only the ones the user approves:
@@ -159,14 +160,13 @@ If a PR has been waiting for review for more than 3 business days with no activi
 
 If any comments remain unaddressed, this PR is NOT ready to merge - route it through the Review Comments flow first (its step 3 says which items need the user's yes).
 
-Once comments are clear AND CI is green AND the PR is approved, do not merge from here. When a `watch` wait with the Standing merge check runs on this PR, say "ready; the watch merges it if the standing check passes". Otherwise surface it to the user:
-> "PR #<number> - **<title>** is approved, all checks are passing, and all comments (including bot reviews) are addressed. Ready to merge. Should I go ahead?"
+Once comments are clear AND CI is green AND the PR is approved, do not merge from here. When a `watch` wait with the Standing merge check runs on this PR, say "ready; the watch merges it if the standing check passes". Otherwise hand it to the `watch` skill, which holds the only merge rule and asks the user when that rule says to. Never ask a separate merge question from here.
 
 ---
 
 ## Safety Rules
 
-1. **Never merge from here** - ask first, even if everything is green; the only merge without a fresh yes is the `watch` skill's Standing merge check.
+1. **Never merge from here** - merges happen only through the `watch` skill's merge rules (its Standing merge check, or the user's yes that skill asks for), even when everything is green.
 2. **Force-push** - never use a bare `--force`. After a rebase, push with `--force-with-lease` only when the user's standing instructions (CLAUDE.md) explicitly allow force-with-lease; otherwise ask first. A ship-it or a rule that lets you push without asking is not consent to force-push.
 3. **Never modify PRs in repos you don't own** - check `gh repo view` ownership first if uncertain.
 4. **Pushing code changes** to a PR - follow the user's standing instructions (CLAUDE.md) on pushing fixes to their own PRs. If they say nothing, summarize what you changed and get approval before running `/pr`.
@@ -191,7 +191,7 @@ After processing all PRs, provide a structured summary:
 - PR #41 - CI failure: integration test `test_payment_flow` failing with unexpected 500 - logs attached
 
 ### 🚀 Ready to Merge
-- PR #37 - Approved by @bob, all checks passing. Merge?
+- PR #37 - Approved by @bob, all checks passing. Handed to the watch for its merge check
 
 ### 💤 No Action Needed
 - PR #40 - CI still running, checks pending
@@ -215,4 +215,4 @@ Run this command on a recurring schedule to keep PRs unblocked automatically:
 **Tips:**
 - `/loop` runs are session-scoped - they stop when you close Claude Code
 - Each run is independent and stateless - it re-scans all PRs fresh every time
-- The Safety Rules above hold in a loop too: a merge is asked first, and a force-push happens only as Safety Rule 2 allows
+- The Safety Rules above hold in a loop too: a merge goes only through the `watch` skill, and a force-push happens only as Safety Rule 2 allows

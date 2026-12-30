@@ -156,8 +156,9 @@ class StandingMergeTests(Base):
         self.assertTrue(out.endswith("standing=no:no-human-approval-on-head"))
 
     def test_approval_of_an_older_commit_does_not_count(self):
+        # an older approval only counts through the sync check, which cannot read anything here, so it fails closed
         out = self.run_standing(reviews=[("rev", "User", "APPROVED", H2), ("rev", "User", "COMMENTED", H1)])
-        self.assertTrue(out.endswith("standing=no:no-human-approval-on-head"))
+        self.assertTrue(out.endswith("standing=no:sync-check-unreadable"))
 
     def test_self_approval_and_other_authors(self):
         self.assertTrue(self.run_standing(reviews=[("me", "User", "APPROVED", H1)]).endswith("no-human-approval-on-head"))
@@ -185,6 +186,79 @@ class StandingMergeTests(Base):
         rc, out, _, calls = self.run_with({"pr view": view()}, "pr", "acme/app", "7")
         self.assertEqual(out, f"READY 7 {H1} approved")
         self.assertEqual(len(calls), 1)
+
+
+MAIN1, MAIN2, OWN1, MERGE = "c" * 40, "d" * 40, "e" * 40, "f" * 40
+DIFF = "diff --git a/x.py b/x.py\nindex 1..2 100644\n--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,3 @@ def f\n ctx\n-old\n+new\n"
+DIFF_MOVED = DIFF.replace("@@ -1,3 +1,3 @@ def f\n ctx", "@@ -9,3 +9,3 @@ def g\n other ctx")
+
+
+class SyncAfterApprovalTests(Base):
+    """Standing check when the head moved after a human approval: only a sync with the default branch keeps the yes."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg_path.write_text(CFG_MD.format(tmp=self.tmp).replace(
+            "- Connectors: slack mcp__slack__",
+            '- Connectors: slack mcp__slack__\n- Merge standing yes: on\n- Risk signal: label risky, safe label risk: low'))
+
+    def run_sync(self, after=None, own=None, head_diff=DIFF, labels=("risk: low",), compare_error=None, base_diff=DIFF):
+        """Approved H1, head H2. `after`: commits from H1 to H2; `own`: commits on the branch, not on main."""
+        merge = {"sha": H2, "parents": [{"sha": H1}, {"sha": MAIN2}]}
+        after = [{"sha": MAIN1, "parents": []}, {"sha": MAIN2, "parents": [{"sha": MAIN1}]}, merge] if after is None else after
+        own = [{"sha": OWN1}, {"sha": H1}, {"sha": H2}] if own is None else own
+        table = {
+            # review threads, read once another check on the standing path asks for them
+            "api graphql": {"data": {"repository": {"pullRequest": {"reviewThreads": {"totalCount": 0, "nodes": []}}}}},
+            f"compare/main...{H1} -H": base_diff,
+            f"compare/main...{H2} -H": head_diff,
+            f"compare/{H1}...{H2}": compare_error or {"status": "ahead", "total_commits": len(after), "commits": after},
+            f"compare/main...{H2}": {"status": "ahead", "total_commits": len(own), "commits": own},
+            "baseRefName": "main\n",
+            "author,labels,body": {"author": {"login": "me"}, "labels": [{"name": n} for n in labels], "body": ""},
+            "api user": "me\n",
+            "/reviews": f"rev\tUser\tAPPROVED\t{H1}\n",
+            "pr view": view(headRefOid=H2),
+        }
+        rc, out, err, _ = self.run_with(table, "pr", "acme/app", "7", "--standing")
+        self.assertEqual(rc, 0, err)
+        return out
+
+    def test_identical_diff_passes(self):
+        self.assertEqual(self.run_sync(), f"READY 7 {H2} approved standing=ok risk=low synced-after-approval")
+        # line numbers and context moved by the default branch do not count as a change
+        self.assertTrue(self.run_sync(head_diff=DIFF_MOVED).endswith("standing=ok risk=low synced-after-approval"))
+
+    def test_changed_diff_fails(self):
+        out = self.run_sync(head_diff=DIFF.replace("+new", "+newer"))
+        self.assertTrue(out.endswith("standing=no:diff-changed-after-approval"))
+
+    def test_non_merge_commit_after_approval_fails(self):
+        after = [{"sha": H2, "parents": [{"sha": H1}]}]
+        self.assertTrue(self.run_sync(after=after).endswith("standing=no:non-sync-commit-after-approval"))
+        # a merge of another branch that is not on main is not a sync either
+        after = [{"sha": OWN1, "parents": [{"sha": MAIN1}, {"sha": MAIN2}]}, {"sha": H2, "parents": [{"sha": H1}, {"sha": OWN1}]}]
+        self.assertTrue(self.run_sync(after=after).endswith("standing=no:non-sync-commit-after-approval"))
+
+    def test_binary_change_in_the_sync_fails(self):
+        binary = "diff --git a/i.png b/i.png\nindex 1..2 100644\nBinary files a/i.png and b/i.png differ\n"
+        self.assertTrue(self.run_sync(head_diff=binary.replace("1..2", "1..3"), base_diff=binary)
+                        .endswith("standing=no:diff-changed-after-approval"))
+        self.assertTrue(self.run_sync(head_diff=binary, base_diff=binary).endswith("synced-after-approval"))
+
+    def test_high_risk_fails(self):
+        out = self.run_sync(labels=("risky",))
+        self.assertTrue(out.endswith("standing=no:risk-high-after-approval"))
+
+    def test_api_error_fails_closed(self):
+        out = self.run_sync(compare_error=W.subprocess.CalledProcessError(1, "gh"))
+        self.assertTrue(out.endswith("standing=no:sync-check-unreadable"))
+        paged = {"status": "ahead", "total_commits": 300, "commits": [{"sha": H2, "parents": []}]}
+        self.assertTrue(self.run_sync(compare_error=paged).endswith("standing=no:sync-check-unreadable"))
+
+    def test_approved_head_not_in_branch_fails(self):
+        out = self.run_sync(compare_error={"status": "diverged", "total_commits": 0, "commits": []})
+        self.assertTrue(out.endswith("standing=no:approved-head-not-in-branch"))
 
 
 class ConfigTests(Base):

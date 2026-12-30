@@ -31,7 +31,7 @@ Run all four steps before calling a document ready, or before it goes to anyone.
 | Area | The document passes when |
 |---|---|
 | Position | Priorities are ranked. At least one thing is named as not being done. It says what gives first when two commitments collide. |
-| Position | The author speaks: at least 3 first-person position sentences ("I think", "we will", a trade-off chosen, not listed). The author is never named in the third person. |
+| Position | The document states the author's position in at least 3 places ("we will", a trade-off chosen, not listed). The user's voice config decides first or third person (first person when it says nothing). |
 | Commitments | Every commitment has an outcome, one owner, a date and a "done when" an outsider could verify. No empty, "to set", "to fill", "proposed" or "to confirm" cells. |
 | Commitments | Everything named in the goal, the vision or the timeline has its own commitment. Anything the reader asked to be added is filled in, not stubbed. |
 | Amount | Demand and supply are both stated in person-weeks. Supply is net of on-call, leave, work already in flight and a share for unplanned work taken from last period. Any claimed pace is backed by a measured count. |

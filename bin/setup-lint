@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+"""setup-lint: fast, model-free checks that keep a Claude Code setup clean and cohesive, on the setup repo and on
+an install. Read-only except `record`, which writes the setup-audit state file.
+
+  setup-lint [check] [--json] [--summary] [--repo-only] [--repo <path>] [--home <path>]
+  setup-lint record full|quick < counts.json     (the setup-audit skill saves a run's counts per kind)
+
+Repo checks: dashes, dead paths, section references, private tokens in skills and commands, copies of a
+canonical list, dated-log rule files. Install checks: memory index and links, what loads every session,
+installed files that are edited copies of repo files, local items not declared in ~/.claude/config/local-rules.md.
+Limits are the constants below; the `### Lint` section of local-rules.md overrides them.
+Exit 0 pass (warnings allowed), 1 a check failed, 2 usage error. See skills/setup-audit/SKILL.md."""
+
+import argparse
+import filecmp
+import json
+import re
+import subprocess
+import sys
+from datetime import date, datetime
+from pathlib import Path
+
+# ---------- limits (override in the `### Lint` section of ~/.claude/config/local-rules.md) ----------
+LIMITS = {
+    "Session budget": 40000,      # bytes: user CLAUDE.md + largest memory index + active output style
+    "Index budget": 25000,        # bytes of one memory index
+    "Index line max": 350,        # characters in one memory index line
+    "Dated share": 0.3,           # share of a rules file's lines that may start with a date
+    "Audit every days": 30,       # a full setup audit is due after this many days
+    "Audit after changes": 15,    # or after this many rule files changed since the last full audit
+}
+DATED_MIN_LINES = 10  # a file this short is never called a dated log
+INSTALL_KINDS = ("skills", "commands", "output-styles")
+# Phrases that mark a canonical list or rule, and the one file allowed to hold the full copy.
+CANONICAL = {
+    "### Standing merge check": "skills/watch/SKILL.md",
+    "Always ask (the one list": "claude-md/CLAUDE.md.template",
+    "## Which rule wins": "claude-md/CLAUDE.md.template",
+}
+# Ticket keys look like ABC-123; these prefixes are standards or the made-up keys examples use, not tickets.
+TICKET = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-\d{2,}\b")
+NOT_TICKETS = {"UTF", "SHA", "ISO", "RFC", "PEP", "CVE", "ES", "HTTP", "TLS", "IPV", "X",
+               "PROJ", "KEY", "ABC", "ENG", "TICKET"}
+CHAT_ID = re.compile(r"\b[CUGW]0[A-Z0-9]{8,10}\b")  # chat channel and user ids
+DATED_LINE = re.compile(r"^\s*(?:[-*]\s*)?[(\[]?\d{4}-\d{2}-\d{2}")
+
+# ---------- shared with bin/tests/test_prompt_hygiene.py ----------
+DASHES = (chr(0x2014), chr(0x2013))  # em-dash, en-dash; built from code points so this file has neither
+TOP_DIRS = ("bin", "skills", "commands", "plugins", "config", "output-styles", "claude-md")
+BEFORE = r"(?:(?<=[\s`(\[])|^)"  # a path starts after whitespace, a backtick or a bracket, so /usr/bin/env is not read as bin/env
+NAME = r"[A-Za-z0-9_.\-]+"
+BIN_REF = re.compile(BEFORE + r"~/bin/(" + NAME + ")")
+CONFIG_REF = re.compile(BEFORE + r"~/\.claude/config/(" + NAME + ")")
+REPO_REF = re.compile(BEFORE + r"((?:" + "|".join(TOP_DIRS) + r")/[A-Za-z0-9_.\-/<>*{}]+)")
+INSTALLED_REF = re.compile(BEFORE + r"~/\.claude/((?:skills|commands|output-styles)/[A-Za-z0-9_.\-/<>*{}]+)")  # linked from the repo
+SKILL_DIR_REF = re.compile(r"<skill_dir>/(" + NAME + ")")
+HEADING_REF = re.compile(r"`(#{2,6} [^`<]+)`")
+PAIR_WINDOW = 80  # a heading and a file count as one reference only when this close on the line
+
+
+def tracked_files(root):
+    """Tracked files, or None when git cannot list them (for example a copy without .git)."""
+    try:
+        r = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True)
+    except OSError:
+        return None
+    return [f for f in r.stdout.splitlines() if f] if r.returncode == 0 else None
+
+
+def is_instruction_file(rel):
+    parts = Path(rel).parts
+    if "tests" in parts or "fixtures" in parts:
+        return False
+    if rel.startswith(("output-styles/", "commands/")):
+        return True
+    if rel.startswith("skills/") and rel.endswith(".md"):
+        return True
+    if rel.startswith("plugins/") and "skills" in parts and rel.endswith(".md"):
+        return True
+    if re.match(r"plugins/[^/]+/hooks/", rel):
+        return True
+    return rel in ("CLAUDE.md", "claude-md/CLAUDE.md.template") or bool(re.match(r"config/[^/]+\.example\.", rel))
+
+
+def example_name(name):
+    """worktree-config.json -> worktree-config.example.json; a leading dot is dropped first."""
+    p = Path(name.lstrip("."))
+    return p.stem + ".example" + p.suffix if p.suffix else None
+
+
+def lines(root, rel):
+    return enumerate((root / rel).read_text(errors="replace").splitlines(), 1)
+
+
+def dash_hits(root, files):
+    hits = []
+    for rel in files:
+        data = (root / rel).read_bytes()
+        if b"\0" in data:
+            continue
+        try:
+            text = data.decode()
+        except UnicodeDecodeError:
+            continue
+        hits += [f"{rel}:{i}" for i, line in enumerate(text.splitlines(), 1) if any(d in line for d in DASHES)]
+    return hits
+
+
+def dead_path_hits(root, files):
+    hits = []
+    for rel in files:
+        for i, line in lines(root, rel):
+            for m in BIN_REF.finditer(line):
+                name = m.group(1).rstrip(".,:;")
+                candidates = [name, name + ".example", example_name(name)]
+                if not any(c and (root / "bin" / c).exists() for c in candidates):
+                    hits.append(f"{rel}:{i}: ~/bin/{name}")
+            for m in CONFIG_REF.finditer(line):
+                name = m.group(1).rstrip(".,:;")
+                ex = example_name(name)
+                if not (ex and (root / "config" / ex).exists()):
+                    hits.append(f"{rel}:{i}: ~/.claude/config/{name}")
+            for m in REPO_REF.finditer(line):
+                path = m.group(1).rstrip(".,:;/)")
+                if any(c in path for c in "<>*{}"):  # placeholders and globs are not real paths
+                    continue
+                if not (root / path).exists():
+                    hits.append(f"{rel}:{i}: {path}")
+            for m in INSTALLED_REF.finditer(line):
+                path = m.group(1).rstrip(".,:;/)")
+                if any(c in path for c in "<>*{}"):
+                    continue
+                if not ((root / path).exists() or (root / (path + ".md")).exists()):
+                    hits.append(f"{rel}:{i}: ~/.claude/{path}")
+    return hits
+
+
+def file_refs(rel, line):
+    """(start, end, repo path) for each repo file a line names, mapped from its installed form."""
+    refs = []
+    for m in CONFIG_REF.finditer(line):
+        ex = example_name(m.group(1).rstrip(".,:;"))
+        if ex:
+            refs.append((m.start(), m.end(), f"config/{ex}"))
+    for m in REPO_REF.finditer(line):
+        refs.append((m.start(), m.end(), m.group(1).rstrip(".,:;/)")))
+    for m in INSTALLED_REF.finditer(line):
+        refs.append((m.start(), m.end(), m.group(1).rstrip(".,:;/)")))
+    for m in SKILL_DIR_REF.finditer(line):
+        refs.append((m.start(), m.end(), str(Path(rel).parent / m.group(1).rstrip(".,:;"))))
+    return refs
+
+
+def section_ref_hits(root, files):
+    hits = []
+    for rel in files:
+        for i, line in lines(root, rel):
+            refs = file_refs(rel, line)
+            for h in HEADING_REF.finditer(line):
+                near = [(min(abs(h.start() - e), abs(s - h.end())), path) for s, e, path in refs]
+                near = [x for x in near if x[0] <= PAIR_WINDOW]
+                if not near:
+                    continue
+                target = root / min(near)[1]
+                heading = h.group(1).strip()
+                if not target.is_file():
+                    continue  # a missing file is the dead-path check's finding
+                found = any(t.strip() == heading or t.startswith(heading + " ") for t in target.read_text(errors="replace").splitlines())
+                if not found:
+                    hits.append(f"{rel}:{i}: {heading} not in {min(near)[1]}")
+    return hits
+
+
+# ---------- new checks ----------
+
+def private_token_hits(root, files, names=()):
+    """Ticket keys, chat ids and configured private names inside generic files (skills, commands, styles, plugins)."""
+    hits = []
+    words = [(n, re.compile(r"\b" + re.escape(n) + r"\b")) for n in names if n]
+    for rel in files:
+        if not rel.startswith(("skills/", "commands/", "output-styles/", "plugins/")):
+            continue
+        for i, line in lines(root, rel):
+            found = [m.group(0) for m in TICKET.finditer(line) if m.group(1) not in NOT_TICKETS]
+            found += CHAT_ID.findall(line)
+            found += [n for n, w in words if w.search(line)]
+            hits += [f"{rel}:{i}: {tok}" for tok in found]
+    return hits
+
+
+def canonical_copy_hits(root, files, canonical=None):
+    """A line that opens a canonical list (its heading or lead-in), in a file that is not its home: a copy that will
+    drift. A pointer that names the list mid-line is fine."""
+    hits = []
+    for rel in files:
+        starts = [ln.strip().lstrip("-* ").strip() for ln in (root / rel).read_text(errors="replace").splitlines()]
+        for phrase, home in (canonical or CANONICAL).items():
+            if rel != home and any(ln.startswith(phrase) for ln in starts):
+                hits.append(f"{rel}: holds a copy of `{phrase}` (home: {home})")
+    return hits
+
+
+def dated_log_hits(paths, share):
+    """Rules files where too many lines start with a date: rules piling up as a dated log instead of being edited."""
+    hits = []
+    for label, path in paths:
+        try:
+            body = [ln for ln in path.read_text(errors="replace").splitlines() if ln.strip()]
+        except OSError:
+            continue
+        if len(body) < DATED_MIN_LINES:
+            continue
+        dated = sum(1 for ln in body if DATED_LINE.match(ln))
+        if dated / len(body) > share:
+            hits.append(f"{label}: {dated} of {len(body)} lines start with a date")
+    return hits
+
+
+MD_LINK = re.compile(r"\]\(([^)\s]+\.md)\)")
+WIKI_LINK = re.compile(r"\[\[([^\]|#]+)")
+
+
+def memory_hits(folder, line_max, index_budget):
+    """(fails, warns) for one memory folder: index lines to missing files, unindexed files, dead [[links]], sizes."""
+    fails, warns = [], []
+    index = folder / "MEMORY.md"
+    if not index.is_file():
+        return fails, warns
+    text = index.read_text(errors="replace")
+    linked = set()
+    for i, line in enumerate(text.splitlines(), 1):
+        for target in MD_LINK.findall(line):
+            linked.add(target)
+            if not (folder / target).is_file():
+                fails.append(f"{index}:{i}: index line points at missing {target}")
+        if len(line) > line_max:
+            warns.append(f"{index}:{i}: index line is {len(line)} characters (limit {line_max})")
+    size = len(text.encode())
+    if size > index_budget:
+        warns.append(f"{index}: {size} bytes (budget {index_budget})")
+    for f in sorted(folder.glob("*.md")):
+        if f.name == "MEMORY.md":
+            continue
+        if f.name not in linked:
+            warns.append(f"{f}: no index line")  # kept with the size warnings: a gap to tidy, not a broken link
+        for i, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
+            for name in WIKI_LINK.findall(line):
+                name = name.strip()
+                if not ((folder / name).exists() or (folder / (name + ".md")).exists()):
+                    fails.append(f"{f}:{i}: [[{name}]] points at nothing")
+    return fails, warns
+
+
+def memory_folders(home):
+    return sorted(p for p in (home / ".claude" / "projects").glob("*/memory") if p.is_dir())
+
+
+def active_style(home):
+    """(name, path) of the active output style, or (name, None) when it is built in or unset."""
+    try:
+        settings = json.loads((home / ".claude" / "settings.json").read_text())
+        name = settings.get("outputStyle") or ""
+    except (OSError, ValueError, AttributeError):
+        return "", None
+    for f in sorted((home / ".claude" / "output-styles").glob("*.md")):
+        head = f.read_text(errors="replace")[:500]
+        m = re.search(r"^name:\s*(.+)$", head, re.M)
+        if f.stem.lower() == name.lower() or (m and m.group(1).strip().lower() == name.lower()):
+            return name, f
+    return name, None
+
+
+def session_load(home):
+    """Bytes that load every session: user CLAUDE.md, the largest memory index, the active output style."""
+    claude = home / ".claude" / "CLAUDE.md"
+    parts = {"CLAUDE.md": claude.stat().st_size if claude.is_file() else 0}
+    indexes = [(f / "MEMORY.md").stat().st_size for f in memory_folders(home) if (f / "MEMORY.md").is_file()]
+    parts["memory index (largest)"] = max(indexes, default=0)
+    name, path = active_style(home)
+    parts[f"output style {name or 'default'}"] = path.stat().st_size if path else 0
+    return parts
+
+
+def same_tree(a, b):
+    if a.is_file() and b.is_file():
+        return filecmp.cmp(a, b, shallow=False)
+    if a.is_dir() and b.is_dir():
+        cmp = filecmp.dircmp(a, b)
+        if cmp.left_only or cmp.right_only or cmp.funny_files:
+            return False
+        _, mismatch, errors = filecmp.cmpfiles(a, b, cmp.common_files, shallow=False)
+        return not mismatch and not errors and all(same_tree(a / d, b / d) for d in cmp.common_dirs)
+    return False
+
+
+def repo_roots(repo):
+    """The repo and every worktree of it, so an install linked to the main checkout is fine when run from a worktree."""
+    roots = {repo.resolve()}
+    try:
+        out = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], capture_output=True, text=True).stdout
+        roots |= {Path(ln[9:]).resolve() for ln in out.splitlines() if ln.startswith("worktree ")}
+    except OSError:
+        pass
+    return roots
+
+
+def install_item_hits(home, repo, declared):
+    """(fails, warns): edited copies of repo files (drift), plain copies, and undeclared local items."""
+    fails, warns = [], []
+    roots = repo_roots(repo) if repo else set()
+    for kind in INSTALL_KINDS:
+        folder = home / ".claude" / kind
+        if not folder.is_dir():
+            continue
+        for item in sorted(folder.iterdir()):
+            if item.name.startswith("."):
+                continue
+            src = repo / kind / item.name if repo else None
+            if src and src.exists():
+                if item.is_symlink():
+                    if item.resolve() not in {r / kind / item.name for r in roots}:
+                        warns.append(f"{item}: links to {item.resolve()}, not the setup repo")
+                elif same_tree(item, src):
+                    warns.append(f"{item}: a copy of {kind}/{item.name}, not a link")
+                else:
+                    fails.append(f"{item}: drift, an edited copy of {kind}/{item.name} (upstream it or restore the link)")
+            elif item.name not in declared and Path(item.name).stem not in declared:
+                if not (item.is_symlink() and roots & set(item.resolve().parents)):
+                    warns.append(f"{item}: local {kind[:-1]} not declared in ~/.claude/config/local-rules.md")
+    return fails, warns
+
+
+# ---------- config and state ----------
+
+def read_local_rules(home):
+    """(declared names, limits, private names) from ~/.claude/config/local-rules.md; missing file means defaults."""
+    limits, declared, private = dict(LIMITS), set(), []
+    path = home / ".claude" / "config" / "local-rules.md"
+    if not path.is_file():
+        return declared, limits, private
+    section = ""
+    for line in path.read_text(errors="replace").splitlines():
+        if line.startswith("### "):
+            section = line[4:].strip().lower()
+            continue
+        m = re.match(r"\s*-\s*`?([^`:]+?)`?\s*:\s*(.*)", line)
+        if not m or "fill in" in line.lower():
+            continue
+        key, value = m.group(1).strip(), re.sub(r"<!--.*?-->", "", m.group(2)).strip()
+        if key.startswith("<") or value.startswith("<"):
+            continue  # an unfilled placeholder from the example
+        if section.startswith("local rules"):
+            declared.add(key)
+        elif section.startswith("lint"):
+            if key == "Private names":
+                private = [n.strip() for n in value.split(",") if n.strip()]
+            elif key in LIMITS and value:
+                try:
+                    limits[key] = type(LIMITS[key])(value)
+                except ValueError:
+                    pass
+    return declared, limits, private
+
+
+def state_path(home):
+    return home / ".claude" / "setup-audit" / "state.json"
+
+
+def load_state(home):
+    try:
+        return json.loads(state_path(home).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def changed_rule_files(home, repo, since):
+    """Rule files changed since a date: instruction files in the repo's git log, local rule files by mtime."""
+    changed = set()
+    if repo:
+        try:
+            out = subprocess.run(["git", "-C", str(repo), "log", f"--since={since} 00:00", "--name-only", "--format="],
+                                 capture_output=True, text=True).stdout
+            changed |= {f for f in out.splitlines() if f and is_instruction_file(f)}
+        except OSError:
+            pass
+    cutoff = datetime.combine(since, datetime.min.time()).timestamp()
+    local = [home / ".claude" / "CLAUDE.md", *(home / ".claude" / "config").glob("*.md")]
+    for kind in INSTALL_KINDS:
+        folder = home / ".claude" / kind
+        if folder.is_dir():
+            for item in folder.iterdir():  # linked items are the repo's, counted by its git log
+                if not item.is_symlink():
+                    local += list(item.rglob("*.md")) if item.is_dir() else [item]
+    changed |= {str(p) for p in local if p.is_file() and p.stat().st_mtime > cutoff}
+    return len(changed)
+
+
+def audit_due(home, repo, limits, today=None):
+    today = today or date.today()
+    last = load_state(home).get("last_full")
+    if not last:
+        return True, "no full audit on record"
+    try:
+        last_day = date.fromisoformat(last)
+    except ValueError:
+        return True, "unreadable state file"
+    age = (today - last_day).days
+    if age > limits["Audit every days"]:
+        return True, f"last full audit {age} days ago"
+    n = changed_rule_files(home, repo, last_day)
+    if n > limits["Audit after changes"]:
+        return True, f"{n} rule files changed since {last}"
+    return False, f"last full audit {last}"
+
+
+def record(home, mode, counts, today=None):
+    """Save a run's counts per kind and say how they moved since the last run of the same mode."""
+    state = load_state(home)
+    runs = state.get("runs", [])
+    prev = next((r for r in reversed(runs) if r.get("mode") == mode), None)
+    day = (today or date.today()).isoformat()
+    runs.append({"date": day, "mode": mode, "counts": counts})
+    state["runs"] = runs[-20:]
+    if mode == "full":
+        state["last_full"] = day
+    path = state_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n")
+    tmp.replace(path)
+    if not prev:
+        return f"Recorded the first {mode} run."
+    total, before = sum(counts.values()), sum(prev["counts"].values())
+    return f"Recorded. Findings {before} on {prev['date']} -> {total} now."
+
+
+# ---------- run ----------
+
+def find_repo(arg):
+    if arg:
+        return Path(arg).expanduser().resolve()
+    here = Path(__file__).resolve().parents[1]
+    return here if (here / "install.sh").is_file() else None
+
+
+def run_checks(repo, home, repo_only=False):
+    """{check: {"level": fail|warn, "hits": [...]}} plus the session load and the audit due line."""
+    declared, limits, private = read_local_rules(home) if not repo_only else (set(), dict(LIMITS), [])
+    results = {}
+
+    def add(name, level, hits):
+        results[name] = {"level": level, "hits": hits}
+
+    if repo:
+        files = tracked_files(repo)
+        if files is None:
+            add("repo-listing", "fail", [f"{repo}: git cannot list tracked files, so the repo checks did not run"])
+            files = []
+        instr = [f for f in files if is_instruction_file(f) and (repo / f).is_file()]
+        add("dashes", "fail", dash_hits(repo, [f for f in files if (repo / f).is_file()]))
+        add("dead-paths", "fail", dead_path_hits(repo, instr))
+        add("section-refs", "fail", section_ref_hits(repo, instr))
+        add("private-tokens", "fail", private_token_hits(repo, instr, private))
+        add("canonical-copies", "fail", canonical_copy_hits(repo, instr))
+        add("dated-log", "warn", dated_log_hits([(f, repo / f) for f in instr], limits["Dated share"]))
+    out = {"checks": results}
+    if repo_only:
+        return out
+    mem_fail, mem_warn = [], []
+    for folder in memory_folders(home):
+        f, w = memory_hits(folder, limits["Index line max"], limits["Index budget"])
+        mem_fail += f
+        mem_warn += w
+    add("memory", "fail", mem_fail)
+    add("memory-size", "warn", mem_warn)
+    drift, items = install_item_hits(home, repo, declared)
+    add("drift", "fail", drift)
+    add("local-items", "warn", items)
+    local_rules = [(str(p), p) for p in [home / ".claude" / "CLAUDE.md", *sorted((home / ".claude" / "config").glob("*.md"))]]
+    add("dated-log-local", "warn", dated_log_hits(local_rules, limits["Dated share"]))
+    load = session_load(home)
+    total = sum(load.values())
+    add("session-budget", "warn", [] if total <= limits["Session budget"] else
+        [f"{total} bytes load every session (budget {limits['Session budget']})"])
+    due, why = audit_due(home, repo, limits)
+    out.update({"session_load": load, "session_total": total, "session_budget": limits["Session budget"],
+                "audit_due": due, "audit_reason": why})
+    return out
+
+
+def summary(out):
+    fails = {k: len(v["hits"]) for k, v in out["checks"].items() if v["level"] == "fail" and v["hits"]}
+    warns = {k: len(v["hits"]) for k, v in out["checks"].items() if v["level"] == "warn" and v["hits"]}
+    line = "setup-lint: " + ("fail (" + ", ".join(f"{k} {n}" for k, n in fails.items()) + ")" if fails else "pass")
+    if warns:
+        line += "; warn (" + ", ".join(f"{k} {n}" for k, n in warns.items()) + ")"
+    return line, bool(fails)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="setup-lint", description=__doc__.split("\n\n")[0])
+    p.add_argument("mode", nargs="?", default="check", choices=["check", "record"])
+    p.add_argument("kind", nargs="?", choices=["full", "quick"], help="record: which audit ran")
+    p.add_argument("--json", action="store_true", help="print everything as JSON (for the setup-audit skill)")
+    p.add_argument("--summary", action="store_true", help="print only the summary and audit-due lines (for tidy)")
+    p.add_argument("--repo-only", action="store_true", help="check the setup repo only, not the install")
+    p.add_argument("--repo", help="the setup repo (default: the repo this script lives in)")
+    p.add_argument("--home", default=str(Path.home()), help="home folder holding .claude (default: yours)")
+    args = p.parse_args(argv)
+    home = Path(args.home).expanduser()
+    repo = find_repo(args.repo)
+    if args.mode == "record":
+        if not args.kind:
+            p.error("record needs full or quick")
+        try:
+            counts = {str(k): int(v) for k, v in json.loads(sys.stdin.read() or "{}").items()}
+        except (ValueError, AttributeError, TypeError):
+            print("record: stdin must be a JSON object of kind -> count", file=sys.stderr)
+            return 2
+        print(record(home, args.kind, counts))
+        return 0
+    if args.repo_only and not repo:
+        print("setup-lint: no setup repo found (pass --repo)", file=sys.stderr)
+        return 2
+    out = run_checks(repo, home, args.repo_only)
+    line, failed = summary(out)
+    if args.json:
+        out["summary"] = line
+        print(json.dumps(out, indent=2))
+        return 1 if failed else 0
+    if not args.summary:
+        for name, c in out["checks"].items():
+            for h in c["hits"]:
+                print(f"{c['level'].upper()} {name}: {h}")
+        if "session_load" in out:
+            parts = ", ".join(f"{k} {v}" for k, v in out["session_load"].items())
+            print(f"Session load: {out['session_total']} bytes of {out['session_budget']} ({parts})")
+    if not repo:
+        line += " (no setup repo found: repo checks skipped)"
+    print(line)
+    if out.get("audit_due"):
+        print(f"Setup audit: due ({out['audit_reason']})")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
