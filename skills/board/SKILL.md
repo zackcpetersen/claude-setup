@@ -61,7 +61,7 @@ Needs, per section:
 - standup-builder: user_name, standup_style, tracker_epics, github_org, prev_rollover_time, projects, prev_done_today, report_files, confirmed_goal, carried_needs_you, blocked_rows
 - standup-refresh: user_name, standup_style, row_url, github_org, projects
 - board-writer: user_name, today, mode, row_url, scratchpad_url, board_page, poll_files, writer_inputs
-- Planner, Implementer, Reviewer, PR agent: ticket, worktree_path, repo, plus ticket_url (Reviewer), approval_notes (Implementer), approved_files (PR agent)
+- Planner, Implementer, Reviewer, PR agent: ticket, worktree_path, repo, plus ticket_url (Reviewer), approval_notes (Implementer), approved_files (PR agent), product_mode (Planner, Implementer, Reviewer)
 
 Placeholder sources (board config means `~/.claude/config/board.md`, or on older installs the `### Work board` section of CLAUDE.md):
 
@@ -90,8 +90,9 @@ Placeholder sources (board config means `~/.claude/config/board.md`, or on older
 | `scratchpad_url`, `row_url`, `board_page` | today's scratchpad page, today's row, the `Board page` config line |
 | `mode` | sync, rollover or edit |
 | `poll_files` | the triage, held and digest `slack-poll-*.jsonl` paths next to the poll state file, or `none` |
-| `writer_inputs` | `report_files`, the gatherer summaries and the main session's decisions (sync step 3), or the exact edits (edit mode); always the `Data source:` line and the `Decided by default digest: on\|off` value from board config (off when missing); at rollover also `Standup style: <standup_style>` |
+| `writer_inputs` | `report_files`, the gatherer summaries and the main session's decisions (sync step 3), or the exact edits (edit mode); always the `Data source:` line, the `Decided by default digest: on\|off` value and the `Product mode: on\|off` value from board config (each off when missing); at rollover also `Standup style: <standup_style>` |
 | `ticket`, `worktree_path`, `repo` | the registry row or the start command; `ticket` is the ticket key, or the short name in a no-ticket repo |
+| `product_mode` | the `Product mode` line of board config (`on` or `off`); `off` when missing |
 
 
 ## Event log
@@ -162,7 +163,7 @@ When `~/.claude/project-status/config.json` exists (the `project-status` skill),
 Questions for the user that surface mid-work (a seeding agent unsure of an owner, a conflicting fact, a choice between two shapes, a stale credential) are never left inside a long report or dropped. Most are not asked at all: they are checked or applied. The rest queue and get asked in batches.
 
 - Apply rule, checked first. When the session can mark one option Recommended, the choice is reversible, and it is not on the still-the-user's list below, the session applies the recommended option, logs it as Decided by default (next section) and does not ask. "I would like the user to see this" is what the digest is for, not a reason to ask.
-- Still the user's (always asked): a send to a person, a prod run or re-run, money, scope, a timeline, anything outward-facing or hard to undo, and any merge or ship-it the standing yeses do not cover (config `#### Standing yeses` and the watch skill's `Merge standing yes`).
+- Still the user's (always asked): the Always ask list in the user's `~/.claude/CLAUDE.md`, Communication Style (claude-setup's `claude-md/CLAUDE.md.template`; read the template when the user's file has no such list yet). It is the one copy; this skill and its agents point to it. Each standing yes covers only its own line of it.
 - Gate for the rest. A question reaches the queue only when all three hold: (1) no source the session can read answers it (Slack, GitHub, the tracker, Dagster, files, a database); (2) no memory rule, Decisions row or earlier answer in this session settles it; (3) it is on the still-the-user's list, or no option can be marked Recommended. Anything that fails a check is checked or applied, then reported in one line ("both review asks went out, 11:06 and 13:00"). "Interview me" and "anything pending?" mean ask what passes the gate, not everything pending.
 - Queue: every open question goes to the scratchpad's `## Open questions for the user (not yet asked)` as one line: `- <project or ticket>: <question> | category: <ask-log category> | options: <a> / <b> | recommended: <x> | source: <agent or sync, HH:MMZ>`. Agent reports are scanned on arrival: `Blocked: no reversible default` lines queue here; `Decided by default` lines go to the digest; any older-style "unsure", "left out", "conflict", "may be stale" or "needs a decision" line goes through the apply rule first.
 - Ask with `AskUserQuestion`, up to four questions per call, each with the recommended option first and marked `(Recommended)`, grouped by project. Ask when any of these is true: the queue holds 3 or more; a queued question blocks work the user is waiting on (ask that one now, with whatever else is queued); the user turns to the board (a sync, a status ask, a "what's next"); or the oldest queued question is older than 60 minutes. Never ask one question at a time outside those moments, and never ask the same question twice. A call with a single question is allowed only when it blocks work the user is waiting on right now.
@@ -179,6 +180,15 @@ Every choice the session or an agent made on its own (the apply rule, a should-f
 - Ordered, most important first, in chat and on the row: `priority high` entries at the top of the batch, routine ones below. Never bury the lead.
 - With `Decided by default digest: on`, the next checkpoint writes the entries under `## Decided by default` on today's row (writer.md). There is no checkbox for the user to tick. When the user turns to the board (a sync, a status ask, a "what's next") or at wrap, the session asks about the unseen entries in one `AskUserQuestion` batch (up to 4 grouped questions, each self-contained, `Keep` as the first option), then marks them seen: it passes the entries it asked about to a board-writer edit as `Decided by default seen:` (writer.md). Any answer other than Keep is an overrule (next line). Nothing waits on it. Unseen entries carry to the next day at rollover.
 - To overrule one, the user says so in chat or edits the line; the session undoes it (it was reversible by definition) and records the answer as a Decision.
+
+## Product mode
+
+An experiment, active only when board config says `Product mode: on` (missing or `off` means none of this section applies). The user acts as product owner and the session as lead engineer. The voice rules live in the Product output style (`~/.claude/output-styles/product.md`); this section holds the board's part.
+
+- Lead engineer lane: design choices inside approved work, the test approach, review findings (fix or defer), refactors with no behaviour change, tool and library choices inside a repo's conventions, and the order of PRs inside an approved plan. These calls are the session's own and never queue, unless they land on the still-the-user's list (Open questions). When no option is marked Recommended, the session picks one and logs it as Decided by default like any other applied choice; for these calls this overrides gate check (3).
+- Ticket shape, for every ticket, plan summary and PR body the session writes: the problem, who feels it, what done looks like for them, then the engineering detail under an `Engineering notes` heading. A repo's PR template keeps its sections; the product part fills its description and why.
+- Questions. Every queued question is asked as a decision card (the Product output style's `## Decision card`). The report shape's `Blocked: no reversible default` line becomes `<question> | <option>: <impact> / <option>: <impact> | recommended: <option or none> | category`, where each impact says in a few plain words what the option means for customers, the business, dates and risk.
+- Dispatches. Every board-writer gets the flag in `writer_inputs`, and the planner, implementer and reviewer get `product_mode` (Placeholder sources above).
 
 ## Done and close-out
 

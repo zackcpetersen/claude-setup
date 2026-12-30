@@ -11,6 +11,7 @@
 - Memory dir: <path to the Claude memory directory for this machine>
 - Watch-slack state file: ~/.claude/watch-sweep.json <!-- holds the declined list for the board's NUDGE? and PROPOSE questions; the main session writes it -->
 - WIP limits (starting values, tune after a week): max_streams 3, max_needs_you 7, carry_flag_days 3
+- Product mode: off <!-- experiment; missing means off. on: the session acts as your lead engineer (the board skill's `## Product mode`): it makes routine engineering calls itself, brings you only product calls on one decision card, and writes tickets, PR bodies and Your view product-first; pair it with `/output-style Product` -->
 - Projects data source: <collection://... of the Projects database, optional> <!-- one row per workstream; the board appends progress and decisions to its pages -->
 - Oncall: <yes|no> <!-- flip at the start of each rotation week; `no` means the board never reads alert channels or tracks alerts -->
 - Standup time: <Mon 09:00, Wed 09:00; local time, one entry per standup day; optional> <!-- the first checkpoint less than 90 minutes before it refreshes the standup once; without the line only /board standup refreshes it -->
@@ -18,8 +19,8 @@
 - Access checks: per-machine list in `~/.claude/auth-checks.json`, run by the `daily-auth` skill (start from `skills/daily-auth/auth-checks.example.json`)
 
 #### Standing yeses (`board` skill)
-<!-- Optional. Each line is off when missing; `off` keeps the ask. Sends to people, prod runs, money, scope and dates always ask. -->
-- Ship-it standing yes: off <!-- on: after a fresh review finds no must-fix and the tests pass, commit, push and open the PR without the ship-it ask; a must-fix or failing test still stops and asks -->
+<!-- Optional. Each line is off when missing; `off` keeps the ask. The Always ask list in CLAUDE.md always asks. -->
+- Ship-it standing yes: off <!-- on: after a fresh review finds no must-fix and the tests pass, commit, push and open the PR without the ship-it ask; a must-fix, a failing test or a plan marked `Risk: high` still stops and asks -->
 - Plan auto-start: off <!-- on: a plan starts without the approval ask when it is 3 PRs or fewer, reversible, inside an already approved project and changes no scope or dates; anything else asks -->
 - Decided by default digest: off <!-- on: every choice the session made on its own goes on the day row under "Decided by default" with a one-line reason, most important first (risky or unusual entries on top); the session asks about unseen entries in one grouped question and then marks them seen, with no checkbox to tick; off: the list stays in the plan file only -->
 

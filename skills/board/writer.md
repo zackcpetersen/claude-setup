@@ -21,6 +21,7 @@ Every line written to the row and the scratchpad follows these rules, the same a
 - Staged work says its position: "chunk 1 of 4", "step 2 of 3".
 - Wins are concrete: what shipped, merged or was confirmed, with its key. Not "made progress on X".
 - Plain hyphens only, never em-dashes or en-dashes.
+- Only with `Product mode: on` in the inputs (the board skill's `## Product mode`): inside each Your view section, group the lines by project or customer outcome under a short bold label, and lead each line with the outcome for that customer or project. Ticket keys and PR numbers stay, as links after the plain words, for the user to click through. Section order and the 5-line rule do not change; the labels do not count toward the 5 lines. With the flag off or missing, write exactly as above.
 
 The style applies when a line is first written. Today's goal is never rewritten after rollover's sync pass writes it, and the Standup only by the standup refresh (see Merge rules and Notion write rules). The Standup follows its own format in the standup-builder prompt, not the 5-line toggle rule above.
 
