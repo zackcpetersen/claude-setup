@@ -2,6 +2,10 @@
 
 Everything in this repo is generic - nothing references a specific company, repo, or tracker. Commands are fully generic and read machine-specific values from `~/.claude/CLAUDE.md` and `~/.claude/config/`. `FILL IN` markers remain only in `claude-md/`, `config/*.example.md` and `bin/worktree`. This file walks through all of them.
 
+> **Tell your assistant**
+> - New machine: "Set up this machine from claude-setup: follow SETUP.md section A."
+> - Machine already running an older version: "Upgrade this machine to the latest claude-setup: follow SETUP.md section B; it ends with the setup-audit skill."
+
 ## What's in here
 
 | Path | What it is | Installed to |
@@ -46,6 +50,35 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `update.sh` | Pulls, re-runs `install.sh`, and prints what needs per-machine action since your last sync | run after the nudge, see "Updating an existing machine" |
 
 Symlinks mean edits made on any machine land in this repo's working tree - commit and push to back them up.
+
+## A. New machine
+
+1. Prerequisites: section 1.
+2. Clone and run `./install.sh`: section 2. It links the commands, skills, output styles and `~/bin` scripts, copies the starter `~/.claude/CLAUDE.md`, and copies the five skill config examples. Then run `./update.sh` once, so the machine records which commit it is on.
+3. Fill in every `FILL IN` in `~/.claude/CLAUDE.md` and in the copied config files, and copy any optional config example you want (`self-review`, `pr-precheck`, `claude-spend-prices`): section 3.
+4. Install the plugins (`model-discipline`, `plan-gate`, `new-day`) and the optional hooks: section 4.
+5. If this machine has its own skills, commands, styles, hooks or rule changes, copy `config/local-rules.example.md` to `~/.claude/config/local-rules.md` and give each one a line (B step 5 says how).
+6. Choose an output style with `/output-style <name>`; ELI5 is the plain default. Optional Product mode, where the session acts as your lead engineer and brings you only product calls: add `- Product mode: on` to `~/.claude/config/board.md` and run `/output-style Product`. To turn it off, set `off` and run `/output-style ELI5`. Details: README.md, Product mode.
+7. Run `~/bin/setup-lint` and fix or declare what it reports, then `~/bin/setup-map --local` to see this machine's map: which rule wins, what a day runs, and every local item with its layer.
+8. Sanity check: section 5. Then restart Claude Code so the rules file, output style and plugins load.
+
+## B. Upgrade a machine already running an older version
+
+Personal values in `~/.claude/CLAUDE.md` and the config files, and this machine's own rules, stay. Nothing here overwrites them.
+
+1. Run `~/Projects/claude-setup/update.sh` (see "Updating an existing machine" below for what it prints). It pulls, relinks through `install.sh` (a regular file in the way is moved to `<name>.bak` first), and prints the changelog entries since your last sync, the template sections your `~/.claude/CLAUDE.md` lacks, leftover `.bak` files and plugin drift. Work through the changelog entries it prints, oldest first (from the bottom of the printed list up).
+2. Plugins: for each plugin update.sh says has drifted, run the command it prints (marketplace update, uninstall, install), so you end on the version in each `plugins/<name>/.claude-plugin/plugin.json` (`/plugin list` shows what is installed). Install any of the three that is missing: section 4.
+3. Bring `~/.claude/CLAUDE.md` up to `claude-md/CLAUDE.md.template` by hand: diff the whole file against the template and copy every new section or changed line, keeping your filled-in values; the changelog entries from step 1 say what changed. The biggest changes, from 2026-12-30:
+   - the `## Which rule wins` and `## Keeping these rules clean` sections at the top;
+   - the one Always ask list in Communication Style, and the lines that now point to it instead of listing their own asks;
+   - the Interview me line: in the main session, batched as the board skill says, and a question that blocks work you are waiting on goes at once;
+   - the narrowed "do it directly" line (only for install, run or fix asks) and "no new files" line (handoffs, plan files and asked-for attachments are not covered);
+   - the wider Standing default line and the plain English line that yields to a repo's own style rules.
+4. Config files in `~/.claude/config/`: `board.md` may get `- Product mode: on|off` (missing means off) and optional `- Standup never name: <keys or PRs>`; a `Standup style` line is now ignored, so delete it when convenient. `watch.md` needs nothing new: the sync-after-approval case of the merge check is built into `wait-for`. Compare each file with its `config/*.example.md` for any other new line.
+5. Create `~/.claude/config/local-rules.md` from `config/local-rules.example.md`. Give every skill, command, output style or hook that exists only on this machine, and every repo rule this machine changes, one line: `- <name as installed>: addition|override, <what it does>. Why: <reason>`. Declared items are kept and checked against the core; undeclared ones are flagged.
+6. Run `~/bin/setup-lint` and fix or declare everything it reports. A `drift` failure is an edited copy of a repo file: send the change to this repo or restore the link.
+7. Run the `setup-audit` skill once in full. It reviews the core and this machine's local rules together, applies memory upkeep itself, proposes everything else, and records the run so the `Setup audit: due` clock starts.
+8. Restart Claude Code so the rules file, output style and plugins load.
 
 ## 1. Prerequisites
 
