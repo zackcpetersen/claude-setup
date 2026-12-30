@@ -53,7 +53,7 @@ When you set up a repo for Claude Code agents:
 1. **Pin a model in every project agent's frontmatter.** A `test-writer` agent pins `model: sonnet`; a `security-auditor` agent pins `model: opus`. With a pin in place, callers omit `model` and the guard stays quiet.
 2. **Skills that dispatch subagents name the model inline** in the skill body, so the instruction travels with the skill.
 3. **Browser walks live in a skill**, so the heavy output happens inside a subagent by construction.
-4. **Agents that edit files get their own worktree** (`isolation: "worktree"`), or run one at a time. Parallel agents sharing a checkout will clobber each other. Read-only agents are fine in the shared tree, and pushing a branch by ref does not touch it.
+4. **Agents that edit files get their own worktree**, or run one at a time. Parallel agents sharing a checkout will clobber each other. Where the machine has a worktree script that sets up env files and dependencies (claude-setup's `~/bin/worktree`), use it and put the absolute worktree path in the prompt; `isolation: "worktree"` skips that setup. Read-only agents are fine in the shared tree, and pushing a branch by ref does not touch it.
 5. **Write the dispatch rule into the repo's `CLAUDE.md`.** Subagents never see SessionStart-injected context, so prose in `CLAUDE.md` is the primary carrier; the hook is a backstop.
 
 ## What the hook does and does not police

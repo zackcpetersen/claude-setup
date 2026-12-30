@@ -33,10 +33,11 @@ One line per delivery (a send, a release, a data drop, a report change) the pers
 
 ## Standup
 **Yesterday**
-- <Theme>: <what got done, one or two short sentences; about 4 bullets>
+**<Group>** - <the customer or business outcome it serves>
+- <what changed and for whom, outcome first> (<ticket and PR links>), with a folded Context toggle; at most 2 per group, the rest in one Also toggle
 **Today**
-- <Theme>: <what gets done today, goal outcomes first; about 4 bullets>
-**Waiting on:** <who for what; then the blockers, or No blockers.>
+<the same shape, goal outcomes first>
+**Waiting on:** <who for what, with links; then the blockers, or No blockers.>
 ### Oncall   (only when the previous row has `oncall:` Done-today lines)
 - <Theme>: <what was done and why it matters>
 
@@ -119,7 +120,7 @@ Page body, identical for every project:
 - Where it stands: <one line>
 - Dates: <deadlines or milestones, or none>
 - Say it in one breath: <one sentence a non-expert follows>
-Filled from the user's own words. A line nobody has given stays empty; the layered standup then asks for it. The standup-builder's Layered style block lists the same seven line names; change both together.
+Filled from the user's own words. A line nobody has given stays empty; the standup then asks for it. The standup-builder's F2 and F7 use these lines; change both together.
 ## Where we are
 Three to five lines, current as of the last sync, rewritten each time.
 ## Next steps
@@ -188,4 +189,4 @@ Keyed by ticket. Rows persist across syncs and rollovers until stage is done. Su
 
 ## Standup section rules
 
-The first block of the row after Your TODOs and Delivered, not confirmed, above Today's goal. Built at rollover by the `standup-builder` prompt in `dispatch-prompts.md`, which holds the format rules and the `Standup style` switch (the shape above is the default, short; `detailed` is the older per-topic list with PR links; `layered` gives each project one bold line plus a folded Context toggle, filled from the project page's Context card). Refreshed once before the meeting by `standup-refresh` (standup.md). Sync never rewrites it; a full rewrite of Your view copies an existing Standup back verbatim and never writes the placeholder above. `/board done` appends to Done today only.
+The first block of the row after Your TODOs and Delivered, not confirmed, above Today's goal. Built at rollover by the `standup-builder` prompt in `dispatch-prompts.md`, which holds the one format and its rules (work grouped by customer or business outcome, at most 2 pieces each, outcome first with ticket and PR links, each with a folded Context toggle from the project page's Context card). Refreshed once before the meeting by `standup-refresh` (standup.md). Sync never rewrites it; a full rewrite of Your view copies an existing Standup back verbatim and never writes the placeholder above. `/board done` appends to Done today only.

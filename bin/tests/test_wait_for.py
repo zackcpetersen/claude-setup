@@ -116,9 +116,14 @@ class StandingMergeTests(Base):
             "- Connectors: slack mcp__slack__",
             '- Connectors: slack mcp__slack__\n- Merge standing yes: on <!-- note -->\n- Risk signal: label risky, label risk: medium, safe label risk: low, template "Risk: High", safe template "Risk: Low"'))
 
-    def run_standing(self, v=None, author="me", me="me", reviews=None, labels=(), body="", checks=None, raw_reviews=None):
+    def run_standing(self, v=None, author="me", me="me", reviews=None, labels=(), body="", checks=None, raw_reviews=None,
+                     threads=(), total=None, raw_threads=None):
         reviews = [("rev", "User", "APPROVED", H1)] if reviews is None else reviews
+        nodes = [{"isResolved": r} for r in threads]
+        gql = {"data": {"repository": {"pullRequest": {"reviewThreads": {
+            "totalCount": len(nodes) if total is None else total, "nodes": nodes}}}}}
         table = {
+            "api graphql": raw_threads if raw_threads is not None else gql,
             "author,labels,body": {"author": {"login": author}, "labels": [{"name": n} for n in labels], "body": body},
             "api user": me + "\n",
             "/reviews": raw_reviews if raw_reviews is not None else "\n".join("\t".join(r) for r in reviews) + "\n",
@@ -176,6 +181,28 @@ class StandingMergeTests(Base):
         out = self.run_standing(raw_reviews=W.subprocess.CalledProcessError(1, "gh"))
         self.assertTrue(out.endswith("standing=no:unreadable"))
 
+    def test_unresolved_review_thread_blocks(self):
+        self.assertTrue(self.run_standing(threads=[True, False]).endswith("standing=no:unresolved-threads"))
+
+    def test_resolved_review_threads_pass(self):
+        self.assertEqual(self.run_standing(threads=[True, True]), f"READY 7 {H1} approved standing=ok risk=none")
+
+    def test_changes_requested_by_anyone_blocks_until_they_approve(self):
+        bot = ("scanner", "Bot", "CHANGES_REQUESTED", H2)
+        out = self.run_standing(reviews=[("rev", "User", "APPROVED", H1), bot])
+        self.assertTrue(out.endswith("standing=no:changes-requested"))
+        later = ("scanner", "Bot", "APPROVED", H1)
+        self.assertTrue(self.run_standing(reviews=[("rev", "User", "APPROVED", H1), bot, later]).endswith("standing=ok risk=none"))
+
+    def test_unreadable_or_partial_threads_fail_closed(self):
+        self.assertTrue(self.run_standing(raw_threads=W.subprocess.CalledProcessError(1, "gh")).endswith("standing=no:unreadable"))
+        self.assertTrue(self.run_standing(raw_threads={"data": None}).endswith("standing=no:unreadable"))
+        # a second page of threads is never read: a clean first page with more behind it fails closed
+        self.assertTrue(self.run_standing(threads=[True], total=150).endswith("standing=no:unreadable"))
+        for threads in ({"totalCount": 1, "nodes": None}, {"totalCount": None, "nodes": []}):
+            raw = {"data": {"repository": {"pullRequest": {"reviewThreads": threads}}}}
+            self.assertTrue(self.run_standing(raw_threads=raw).endswith("standing=no:unreadable"))
+
     def test_needs_the_config_line(self):
         self.cfg_path.write_text(CFG_MD.format(tmp=self.tmp))
         rc, out, err, _ = self.run_with({"pr view": view()}, "pr", "acme/app", "7", "--standing")
@@ -202,14 +229,16 @@ class SyncAfterApprovalTests(Base):
             "- Connectors: slack mcp__slack__",
             '- Connectors: slack mcp__slack__\n- Merge standing yes: on\n- Risk signal: label risky, safe label risk: low'))
 
-    def run_sync(self, after=None, own=None, head_diff=DIFF, labels=("risk: low",), compare_error=None, base_diff=DIFF):
+    def run_sync(self, after=None, own=None, head_diff=DIFF, labels=("risk: low",), compare_error=None, base_diff=DIFF,
+                 threads=(), extra_reviews=""):
         """Approved H1, head H2. `after`: commits from H1 to H2; `own`: commits on the branch, not on main."""
         merge = {"sha": H2, "parents": [{"sha": H1}, {"sha": MAIN2}]}
         after = [{"sha": MAIN1, "parents": []}, {"sha": MAIN2, "parents": [{"sha": MAIN1}]}, merge] if after is None else after
         own = [{"sha": OWN1}, {"sha": H1}, {"sha": H2}] if own is None else own
         table = {
             # review threads, read once another check on the standing path asks for them
-            "api graphql": {"data": {"repository": {"pullRequest": {"reviewThreads": {"totalCount": 0, "nodes": []}}}}},
+            "api graphql": {"data": {"repository": {"pullRequest": {"reviewThreads": {
+                "totalCount": len(threads), "nodes": [{"isResolved": r} for r in threads]}}}}},
             f"compare/main...{H1} -H": base_diff,
             f"compare/main...{H2} -H": head_diff,
             f"compare/{H1}...{H2}": compare_error or {"status": "ahead", "total_commits": len(after), "commits": after},
@@ -217,7 +246,7 @@ class SyncAfterApprovalTests(Base):
             "baseRefName": "main\n",
             "author,labels,body": {"author": {"login": "me"}, "labels": [{"name": n} for n in labels], "body": ""},
             "api user": "me\n",
-            "/reviews": f"rev\tUser\tAPPROVED\t{H1}\n",
+            "/reviews": f"rev\tUser\tAPPROVED\t{H1}\n" + extra_reviews,
             "pr view": view(headRefOid=H2),
         }
         rc, out, err, _ = self.run_with(table, "pr", "acme/app", "7", "--standing")
@@ -228,6 +257,11 @@ class SyncAfterApprovalTests(Base):
         self.assertEqual(self.run_sync(), f"READY 7 {H2} approved standing=ok risk=low synced-after-approval")
         # line numbers and context moved by the default branch do not count as a change
         self.assertTrue(self.run_sync(head_diff=DIFF_MOVED).endswith("standing=ok risk=low synced-after-approval"))
+
+    def test_review_guards_hold_after_sync(self):
+        self.assertTrue(self.run_sync(threads=[False]).endswith("standing=no:unresolved-threads"))
+        out = self.run_sync(extra_reviews=f"scanner\tBot\tCHANGES_REQUESTED\t{H2}\n")
+        self.assertTrue(out.endswith("standing=no:changes-requested"))
 
     def test_changed_diff_fails(self):
         out = self.run_sync(head_diff=DIFF.replace("+new", "+newer"))

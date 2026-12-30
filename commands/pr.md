@@ -110,7 +110,7 @@ Do this immediately after PR creation, before the first `gh pr checks`:
 
 Who polls depends on where `/pr` runs:
 - **As a dispatched agent** (for example the board's pr agent): poll CI yourself with steps 1 to 3 below.
-- **In the main session**: tool-heavy loops stay out of the main session (the model-discipline playbook). Dispatch one background agent (`subagent_type: general-purpose`, `model: sonnet`) to run steps 1 and 2 below. It only reads: no edits, commits, pushes or comments. It waits with `sleep` in Bash between checks, in place of step 2's wait tool: at most 540s per call, with a Bash timeout above the sleep (for example 600000 ms for a 540s sleep), since the default timeout of 120s would kill a longer sleep. After 60 minutes it returns with the current check states, so a hung CI cannot hold it forever. It returns once every required check has reached a terminal state, or at once on a step 2 blocker, with each required check's name, state and failed-job link, plus `mergeable`, `mergeStateStatus` and `reviewDecision`. Do not use `~/bin/wait-for` here: it reports on the first failed check while others still run. When its report arrives, the main session surfaces a blocker to the user, or goes on to step 3.
+- **In the main session**: tool-heavy loops stay out of the main session (the model-discipline playbook). Dispatch one background agent (`subagent_type: general-purpose`, `model: sonnet`) to run steps 1 and 2 below. It only reads: no edits, commits, pushes or comments. It waits with `Monitor` (an until-loop on `gh pr checks`) when it has that tool, else with `sleep` in Bash between checks, in place of step 2's wait tool: at most 540s per call, with a Bash timeout above the sleep (for example 600000 ms for a 540s sleep), since the default timeout of 120s would kill a longer sleep. After 60 minutes it returns with the current check states, so a hung CI cannot hold it forever. It returns once every required check has reached a terminal state, or at once on a step 2 blocker, with each required check's name, state and failed-job link, plus `mergeable`, `mergeStateStatus` and `reviewDecision`. Do not use `~/bin/wait-for` here: it reports on the first failed check while others still run. When its report arrives, the main session surfaces a blocker to the user, or goes on to step 3.
 
 1. Check current CI status:
    ```bash
@@ -182,7 +182,5 @@ After completing the workflow, provide:
 - Always use the exact commit message format from CLAUDE.md's Git and Version Control section
 - Keep PR descriptions short and plain; reviewers read the diff for detail
 - Include the ticket link in the Issue Tracking section, except in a no-ticket repo or when CLAUDE.md defines no ticket URL format
-- Target the `main` branch unless otherwise specified
+- Target the repo's default branch (the Default Branch column of CLAUDE.md's Repo Conventions table, else `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`)
 - Add meaningful context in the PR description, not just code changes
-
-You are focused on ensuring a clean, professional git history and clear pull request descriptions that follow established repository standards.

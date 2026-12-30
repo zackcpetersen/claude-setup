@@ -15,7 +15,7 @@
 - Projects data source: <collection://... of the Projects database, optional> <!-- one row per workstream; the board appends progress and decisions to its pages -->
 - Oncall: <yes|no> <!-- flip at the start of each rotation week; `no` means the board never reads alert channels or tracks alerts -->
 - Standup time: <Mon 09:00, Wed 09:00; local time, one entry per standup day; optional> <!-- the first checkpoint less than 90 minutes before it refreshes the standup once; without the line only /board standup refreshes it -->
-- Standup style: short <!-- default short: about 4 plain bullets for Yesterday and 4 for Today, related work combined by theme, no ticket keys or PR links, and one Waiting on line that names people and blockers; rollback: detailed (one bullet per topic, up to 8, with Done: lines and a Waiting on review list of PR links); layered: one item per project, at most 4 per label, each a bold line to say aloud plus a folded Context toggle (Project, Why, Affects, Now) filled from the `## Context card` at the top of each project page in the Projects data source, `Context not recorded` when missing, and the session asks you for the gaps; needs the Projects data source line, else short -->
+- Standup never name: <ticket keys or PRs as "<repo> PR <number>", comma separated, optional> <!-- these never appear in the standup; the work itself can still be described (format: the board skill's standup-builder) -->
 - Access checks: per-machine list in `~/.claude/auth-checks.json`, run by the `daily-auth` skill (start from `skills/daily-auth/auth-checks.example.json`)
 
 #### Standing yeses (`board` skill)

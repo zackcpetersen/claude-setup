@@ -74,16 +74,3 @@ Run `/self-review` on the plan first (CLAUDE.md's Plan Review rule) and fold in 
 
 - If ticket doesn't exist (ticketed repos only): Stop immediately with clear error message
 - If the tracker API fails: Report the specific error and stop
-
-## Example Session
-
-```
-User: /start-ticket PROJ-123
-
-Claude: Let me fetch the ticket and create an implementation plan.
-
-[Uses the tracker's MCP tools to fetch ticket details]
-[Displays ticket summary, description, acceptance criteria]
-[Explores codebase and identifies relevant files]
-[Creates implementation plan in plan file]
-```

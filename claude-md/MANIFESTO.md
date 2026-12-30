@@ -44,7 +44,7 @@ Build the minimum thing that solves the problem, not the generalized version of 
 
 ## 6. Small blast radius
 
-Keep every unit of change small enough to hold in one read. Cap PR size (a good default: ≤10 files / ≤400 net LOC) and keep files readable in a single pass (~300 lines). A file that keeps growing is telling you it has more than one job - split it along the boundary it's already showing you.
+Keep every unit of change small enough to hold in one read. Cap PR size at the planner's limit (500 changed lines, generated files excluded, from `/start-ticket`) unless this repo sets its own, and keep files readable in a single pass (about 300 lines). A file that keeps growing is telling you it has more than one job - split it along the boundary it's already showing you.
 
 > FILL IN: this repo's PR sizing rule and where it's documented.
 

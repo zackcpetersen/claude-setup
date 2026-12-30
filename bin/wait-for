@@ -231,6 +231,26 @@ def risk_level(labels, body, risk_labels, risk_lines, safe_labels=(), safe_lines
     return "none"
 
 
+THREADS_QUERY = ("query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name)"
+                 "{pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{isResolved}}}}}")
+
+
+def unresolved_threads(repo, number):
+    """Count of unresolved review threads on the PR in one GraphQL call; None when it cannot be read in full."""
+    owner, _, name = repo.partition("/")
+    try:
+        data = json.loads(run_cmd(["gh", "api", "graphql", "-f", f"query={THREADS_QUERY}",
+                                   "-F", f"owner={owner}", "-F", f"name={name}", "-F", f"number={number}"]))
+        threads = data["data"]["repository"]["pullRequest"]["reviewThreads"]
+        nodes = threads["nodes"]
+        unresolved = sum(1 for n in nodes if not (n or {}).get("isResolved"))
+        if not unresolved and threads["totalCount"] > len(nodes):
+            return None  # more than one page and the first is clean: fail closed rather than page
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return unresolved
+
+
 def standing_check(repo, number, head, line, cfg):
     """The facts for the watch skill's standing merge rule, appended to a READY line. Anything unread fails closed."""
     if " optional-failed=" in line:
@@ -256,6 +276,18 @@ def standing_check(repo, number, head, line, cfg):
         failed = sync_since_approval(repo, number, approved[-1], head)
         if failed:
             return f"standing=no:{failed}"
+    # Every review comment answered: no reviewer (person or bot) still at CHANGES_REQUESTED, no unresolved review thread.
+    latest = {}
+    for f in (r.split("\t") for r in rows):
+        if len(f) == 4 and f[2] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[f[0]] = f[2]  # the API lists reviews oldest first, so the last verdict wins
+    if "CHANGES_REQUESTED" in latest.values():
+        return "standing=no:changes-requested"
+    unresolved = unresolved_threads(repo, number)
+    if unresolved is None:
+        return "standing=no:unreadable"
+    if unresolved:
+        return "standing=no:unresolved-threads"
     labels = [lab.get("name", "") for lab in info.get("labels") or []]
     risk = risk_level(labels, info.get("body"), cfg["risk_labels"], cfg["risk_lines"], cfg["safe_labels"], cfg["safe_lines"])
     if synced:
