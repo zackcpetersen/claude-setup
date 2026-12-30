@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""setup-map: generate the setup map (docs/MAP.md), a picture of how the setup fits together and which rule wins.
+
+  setup-map [--repo]                 write docs/MAP.md (the default when run inside the setup repo)
+  setup-map --check                  exit 1 when docs/MAP.md does not match what would be generated
+  setup-map --local [--out <path>]   the map for this machine: the repo plus local items, marked by layer
+
+Everything comes from the files: descriptions from frontmatter and docstrings, links from the names one file
+gives another (a skill naming a skill, a command or a ~/bin script), the order of authority from the template's
+`## Which rule wins`. Output is sorted with no dates, so `--check` is stable. From settings, `--local` reads
+only plugin names and hook commands, and prints a hook as its event and script name: no value, no argument. Shares its discovery code with bin/setup-lint, whose
+`map-current` check runs `check()` below. Exit 0 ok, 1 out of date, 2 usage or parse error."""
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import re
+import shlex
+import sys
+from pathlib import Path
+
+_loader = importlib.machinery.SourceFileLoader("setup_lint_for_map", str(Path(__file__).resolve().parent / "setup-lint"))
+_spec = importlib.util.spec_from_loader("setup_lint_for_map", _loader)
+L = importlib.util.module_from_spec(_spec)
+_loader.exec_module(L)
+
+MAP = "docs/MAP.md"
+TEMPLATE = "docs/map-template.md"
+RULES_TEMPLATE = "claude-md/CLAUDE.md.template"
+DAY_START = "board"  # the skill a working day starts from; the flow diagram is what it reaches
+DESC_MAX = 100
+SHARED_AT = 2  # a script more boxes than this use is listed under the day picture, not drawn from each box
+INTERPRETERS = {"bash", "sh", "zsh", "python", "python3", "node", "cat", "env", "exec", "uv", "uvx", "npx"}
+
+# Layers the `## Which rule wins` line may name, matched by keyword in order. A layer it names that is not here
+# stops the generator, so a change to the order cannot leave a stale picture behind.
+LAYERS = [
+    ("rules", ("this file", "claude.md"), "User rules file<br/>~/.claude/CLAUDE.md"),
+    ("config", ("config",), "Config files<br/>~/.claude/config/"),
+    ("skills", ("skill", "command"), "Skills and commands<br/>for their own steps"),
+    ("memory", ("memory",), "Memory<br/>the why, people, facts"),
+]
+
+
+class MapError(Exception):
+    pass
+
+
+# ---------- reading files ----------
+
+def text(path):
+    try:
+        return path.read_text(errors="replace")
+    except OSError:
+        return ""
+
+
+def frontmatter(path):
+    m = re.match(r"---\n(.*?)\n---", text(path), re.S)
+    out = {}
+    for line in (m.group(1).splitlines() if m else []):
+        k, _, v = line.partition(":")
+        if v:
+            out[k.strip()] = v.strip().strip('"')
+    return out
+
+
+def script_summary(path):
+    """First sentence of a Python docstring or of the first comment after the shebang, without the `name:` lead."""
+    body = text(path)
+    m = re.search(r'"""(.+?)(?:"""|\n\n)', body, re.S)
+    if m:
+        first = m.group(1)
+    else:
+        comments = [ln.lstrip("#").strip() for ln in body.splitlines()[1:12] if ln.startswith("#")]
+        first = next((c for c in comments if c), "")
+    first = " ".join(first.split())
+    first = re.sub(r"^" + re.escape(path.name) + r"\s*[:-]\s*", "", first)
+    first = first.split(". ")[0].rstrip(".")
+    return first[:1].upper() + first[1:]
+
+
+def trim(s, name=""):
+    """One table line, about 100 characters, pipes escaped. A possessive of a word in the item's own name (a person's
+    name in a voice skill's description) reads "the user's", so the map names no one."""
+    for part in name.split("-"):
+        if len(part) > 2:
+            s = re.sub(r"\b" + re.escape(part.capitalize()) + r"'s\b", "the user's", s)
+    s = " ".join(s.split()).replace("|", "\\|")
+    if len(s) > DESC_MAX:
+        s = s[:DESC_MAX].rsplit(" ", 1)[0].rstrip(",;:-") + " ..."
+    return s
+
+
+def hook_script(command):
+    """The script a hook command runs, as a bare file name. Arguments are never kept."""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = command.split()
+    for t in tokens:
+        if "=" in t.split("/")[0] or t in INTERPRETERS or t.startswith("-"):
+            continue
+        name = re.sub(r"\$\{?[A-Za-z_]+\}?/?", "", t.split()[0] if t.split() else "").rstrip("/").split("/")[-1]
+        return name if re.fullmatch(r"[\w.+-]+", name) else "?"  # never an argument, a URL or inline code
+    return "?"
+
+
+# ---------- discovery ----------
+
+def repo_files(repo):
+    """The repo's files, relative and sorted: git's tracked list (so untracked, ignored and backup files never change
+    the map), or every file when git cannot list them. Hidden, cache and test files are left out."""
+    rels = L.tracked_files(repo)
+    if rels is None:
+        rels = [p.relative_to(repo).as_posix() for p in repo.rglob("*") if p.is_file()]
+    keep = [r for r in rels if not any(x.startswith(".") or x in ("__pycache__", "tests") for x in r.split("/"))]
+    return sorted(r for r in keep if (repo / r).is_file())
+
+
+def discover(repo, files=None):
+    """Every item in the repo: {kind, name, path, desc, files}."""
+    files = repo_files(repo) if files is None else files
+    under = lambda prefix: [repo / r for r in files if r.startswith(prefix)]
+    top = lambda folder: sorted({r.split("/")[1] for r in files if r.startswith(folder + "/") and r.count("/") >= 2})
+    items = []
+    for name in top("skills"):
+        if f"skills/{name}/SKILL.md" not in files:
+            continue
+        fm = frontmatter(repo / "skills" / name / "SKILL.md")
+        items.append({"kind": "skill", "name": name, "path": f"skills/{name}/", "desc": fm.get("description", ""),
+                      "files": [f for f in under(f"skills/{name}/") if f.suffix in (".md", ".py")]})
+    for f in under("commands/"):
+        if f.suffix == ".md" and f.parent.name == "commands":
+            items.append({"kind": "command", "name": f.stem, "path": f"commands/{f.name}",
+                          "desc": frontmatter(f).get("description", ""), "files": [f]})
+    for f in under("output-styles/"):
+        if f.suffix == ".md" and f.parent.name == "output-styles":
+            fm = frontmatter(f)
+            items.append({"kind": "output style", "name": fm.get("name", f.stem), "path": f"output-styles/{f.name}",
+                          "desc": fm.get("description", ""), "files": [f]})
+    for f in under("bin/"):
+        if f.parent.name == "bin" and ".example" not in f.name:
+            items.append({"kind": "script", "name": f.name, "path": f"bin/{f.name}", "desc": script_summary(f), "files": [f]})
+    for name in top("plugins"):
+        d = repo / "plugins" / name
+        if not (d / ".claude-plugin" / "plugin.json").is_file():
+            continue
+        try:
+            meta = json.loads(text(d / ".claude-plugin" / "plugin.json"))
+        except ValueError:
+            meta = {}
+        items.append({"kind": "plugin", "name": name, "path": f"plugins/{name}/", "desc": meta.get("description", "") if isinstance(meta, dict) else "",
+                      "files": under(f"plugins/{name}/"), "hooks": plugin_hooks(d)})
+    return items
+
+
+def plugin_hooks(plugin_dir):
+    """[(event, script, path or None)] from a plugin's hooks/hooks.json."""
+    try:
+        data = json.loads(text(plugin_dir / "hooks" / "hooks.json"))
+    except ValueError:
+        return []
+    return sorted(hook_entries(data.get("hooks", {}), plugin_dir / "hooks"))
+
+
+def hook_entries(hooks, folder=None):
+    out = set()
+    for event, groups in (hooks or {}).items():
+        for g in groups if isinstance(groups, list) else []:
+            for h in g.get("hooks", []) if isinstance(g, dict) else []:
+                name = hook_script(h.get("command", "")) if isinstance(h, dict) else "?"
+                path = folder / name if folder and (folder / name).is_file() else None
+                out.add((event, name, str(path) if path else ""))
+    return out
+
+
+def examples(repo):
+    """Example config files: (repo path, installed name, owning skill or None)."""
+    out, files = [], repo_files(repo)
+    scripts = [r[4:] for r in files if r.startswith("bin/") and r.count("/") == 1]
+    for rel in files:
+        f = repo / rel
+        if ".example." not in f.name or rel.startswith("docs/"):
+            continue
+        installed = f.name.replace(".example", "")
+        owner = rel.split("/")[1] if rel.startswith("skills/") else None
+        if rel.startswith("bin/"):  # a script's example belongs to the script its name starts with
+            owner = max((b for b in scripts if f.name.startswith(b + "-")), key=len, default=None)
+        out.append((rel, installed, owner))
+    return out
+
+
+def config_reads(item, configs):
+    """Installed config names an item names: `~/.claude/config/<name>` in text, or `config" / "<name>` in code."""
+    found = set()
+    names = {inst for rel, inst, owner in configs if rel.startswith("config/")}
+    for f in item["files"]:
+        body = text(f)
+        for m in L.CONFIG_REF.finditer(body):
+            n = m.group(1).rstrip(".,:;")
+            if n in names:
+                found.add(n)
+        if f.suffix != ".md":
+            found |= {n for n in names if re.search(r"config\W{0,6}" + re.escape(n), body)}
+    for rel, inst, owner in configs:
+        if owner == item["name"] and item["kind"] in ("skill", "script"):
+            found.add(inst)
+    return sorted(found)
+
+
+def ref_patterns(name):
+    n = re.escape(name)
+    return re.compile(r"`/?" + n + r"`|(?<![\w/~.-])/" + n + r"\b(?![-.])|\b" + n + r"`? (?:skill|command)\b|skills/" + n + r"/")
+
+
+def references(repo, items):
+    """Edges between nodes. A node is a skill, command or script, or a sub-file of a skill (`board/rollover`)."""
+    targets = {i["name"]: i for i in items if i["kind"] in ("skill", "command")}
+    pats = {n: ref_patterns(n) for n in targets}
+    edges = set()
+    for item in items:
+        if item["kind"] not in ("skill", "command", "plugin"):
+            continue
+        subs = {f.stem: f for f in item["files"] if item["kind"] == "skill" and f.suffix == ".md" and f.name != "SKILL.md"}
+        for f in item["files"]:
+            if f.suffix != ".md":
+                continue
+            src = node_of(item, f)
+            body = text(f)
+            for n, p in pats.items():
+                if n != item["name"] and p.search(body):
+                    edges.add((src, n))
+            for m in L.BIN_REF.finditer(body):
+                b = m.group(1).rstrip(".,:;")
+                if (repo / "bin" / b).is_file():
+                    edges.add((src, "bin/" + b))
+            for stem, sub in subs.items():
+                if sub != f and re.search(r"(?<![\w-])" + re.escape(sub.name) + r"\b", body):
+                    edges.add((src, node_of(item, sub)))
+    return sorted(edges)
+
+
+def node_of(item, f):
+    return item["name"] if f.name == "SKILL.md" or item["kind"] != "skill" else f"{item['name']}/{f.stem}"
+
+
+# ---------- rendering ----------
+
+def node_id(name):
+    return "n_" + re.sub(r"[^A-Za-z0-9]", "_", name)
+
+
+def which_rule_wins(repo):
+    body = text(repo / RULES_TEMPLATE)
+    m = re.search(r"^## Which rule wins\n(.*?)(?=^## |\Z)", body, re.S | re.M)
+    if not m:
+        raise MapError(f"{RULES_TEMPLATE} has no `## Which rule wins` section")
+    section = m.group(1)
+    first = section.strip().lstrip("-* ").split(". ")[0]
+    order = []
+    for chunk in re.split(r",?\s*then\s+", first):
+        low = chunk.lower()
+        key = next((k for k, words, _ in LAYERS if any(w in low for w in words)), None)
+        if not key:
+            raise MapError(f"`## Which rule wins` names a layer setup-map does not know: {chunk.strip()!r}. Add it to LAYERS in bin/setup-map")
+        order.append(key)
+    return order, "this overrides" in section.lower()
+
+
+def hierarchy(repo, items, local=None):
+    order, one_off = which_rule_wins(repo)
+    labels = {k: lab for k, _, lab in LAYERS}
+    count = lambda kind: sum(1 for i in items if i["kind"] == kind)
+    labels["skills"] += f"<br/>{count('skill')} skills, {count('command')} commands"
+    labels["config"] += f"<br/>{sum(1 for r, _, o in examples(repo) if r.startswith('config/'))} examples"
+    hooks = sum(len(i.get("hooks", [])) for i in items)
+    lines = ["## Which rule wins", "", "Top wins. The order comes from `## Which rule wins` in `claude-md/CLAUDE.md.template`.", "",
+             "```mermaid", "flowchart TB"]
+    if one_off:
+        lines.append('    oneoff["One-off: this overrides<br/>that case only"]')
+    for k in order:
+        lines.append(f'    {k}["{labels[k]}"]')
+    chain = (["oneoff"] if one_off else []) + order
+    lines += [f"    {a} --> {b}" for a, b in zip(chain, chain[1:])]
+    local_label = "Local rules<br/>local-rules.md, declared only"
+    if local is not None:
+        local_label += "<br/>" + ", ".join(f"{n} {k}" for k, n in sorted(local.items())) if local else "<br/>none on this machine"
+    lines += [f'    local["{local_label}"]', "    local -. plugs in beside .- config",
+              '    subgraph enforced["Must be enforced"]',
+              f'        plugins["Plugins and hooks<br/>{count("plugin")} plugins, {hooks} hooks"]',
+              f'        scripts["Scripts in bin<br/>{count("script")} checks and helpers"]',
+              "    end",
+              "    enforced -. backs up .- rules",
+              f'    style_["Output style<br/>how the assistant talks, chat only<br/>{count("output style")} styles"]',
+              "    style_ ~~~ rules",
+              "```"]
+    return "\n".join(lines)
+
+
+def flow(edges, root=DAY_START):
+    """What the day's first skill reaches. Only that skill is drawn with its sub-files; other skills are one box.
+    Links back into the root and between its sub-files are dropped (every skill mentions the root), so the picture
+    stays readable as the setup grows."""
+    owner = lambda n: n if n.startswith("bin/") else n.split("/")[0]
+    fold = lambda n: n if n.startswith(root + "/") or n.startswith("bin/") else owner(n)
+    folded = {(fold(a), fold(b)) for a, b in edges}
+    # Keep the root's own links to its sub-files, but not sub-file to sub-file or anything else back into the root.
+    folded = {(a, b) for a, b in folded if a != b and (owner(b) != root or a == root)}
+    seen, todo = {root}, [root]
+    while todo:
+        cur = todo.pop()
+        for a, b in sorted(folded):
+            if a == cur and b not in seen:
+                seen.add(b)
+                todo.append(b)
+    used = {(a, b) for a, b in folded if a in seen}
+    # The root's sub-files carry its detail: a link the root makes that one of its sub-files also makes is drawn once.
+    used = {(a, b) for a, b in used if not (a == root and any(x.startswith(root + "/") and y == b for x, y in used))}
+    # A script many boxes use is a shared helper: listed under the picture instead of drawn from every box.
+    users = {}
+    for a, b in used:
+        users.setdefault(b, set()).add(a)
+    shared = sorted(b for b, u in users.items() if b.startswith("bin/") and len(u) > SHARED_AT)
+    used = sorted((a, b) for a, b in used if b not in shared)
+    nodes = sorted({x for e in used for x in e} | {root})
+    lines = ["## A working day", "",
+             f"What the `{root}` skill reaches, from the names each file gives another skill, command, sub-file or `~/bin` "
+             "script. Rounded boxes are scripts.", "",
+             "```mermaid", "flowchart LR"]
+    lines += [f'    {node_id(n)}("{n}")' if n.startswith("bin/") else f'    {node_id(n)}["{n}"]' for n in nodes]
+    lines += [f"    {node_id(a)} --> {node_id(b)}" for a, b in used]
+    lines.append("```")
+    if shared:
+        lines += ["", "Shared helpers, used by more than " + str(SHARED_AT) + " of the boxes above: " + cell(x[4:] for x in shared) + "."]
+    return "\n".join(lines)
+
+
+def cell(values):
+    return ", ".join(f"`{v}`" for v in values) or "-"
+
+
+def tables(repo, items, edges, local=None):
+    configs = examples(repo)
+    calls = {}
+    for a, b in edges:
+        calls.setdefault(a.split("/")[0], set()).add(b)
+    out = ["## Everything in the repo", "", "One line each, from the file's own description. Uses and calls come from the names a file gives another."]
+    for kind, title in (("skill", "Skills"), ("command", "Commands")):
+        out += ["", f"### {title}", "", "| Name | What it does | Config it reads | Uses | Scripts it calls |", "|---|---|---|---|---|"]
+        for i in (x for x in items if x["kind"] == kind):
+            c = calls.get(i["name"], set())
+            uses = sorted({b.split("/")[0] for b in c if not b.startswith("bin/") and b.split("/")[0] != i["name"]})
+            runs = sorted(b[4:] for b in c if b.startswith("bin/"))
+            out.append(f"| `{i['name']}` | {trim(i['desc'], i['name'])} | {cell(config_reads(i, configs))} | {cell(uses)} | {cell(runs)} |")
+    out += ["", "### Output styles", "", "| Name | How the assistant talks (chat only) |", "|---|---|"]
+    out += [f"| {i['name']} | {trim(i['desc'], i['name'])} |" for i in items if i["kind"] == "output style"]
+    out += ["", "### Scripts (`bin/`)", "", "| Name | What it does | Config it reads |", "|---|---|---|"]
+    out += [f"| `{i['name']}` | {trim(i['desc'], i['name'])} | {cell(config_reads(i, configs))} |" for i in items if i["kind"] == "script"]
+    out += ["", "### Plugins and hooks", "", "| Plugin | What it does | Hooks (event: script) |", "|---|---|---|"]
+    out += [f"| `{i['name']}` | {trim(i['desc'], i['name'])} | {', '.join(f'{e}: `{s}`' for e, s, _ in i['hooks']) or '-'} |"
+            for i in items if i["kind"] == "plugin"]
+    out += ["", "### Config examples", "", "| Example | Installed as | Read by |", "|---|---|---|"]
+    for rel, inst, owner in configs:
+        readers = [i["name"] for i in items if inst in config_reads(i, configs)]
+        where = f"~/.claude/config/{inst}" if rel.startswith("config/") else inst
+        out.append(f"| `{rel}` | `{where}` | {cell(readers)} |")
+    out += ["", session_table(repo, items, local)]
+    if local is not None:
+        out += ["", local_table(local["rows"])]
+    return "\n".join(out)
+
+
+def session_table(repo, items, local=None):
+    limits = dict(L.LIMITS)
+    rows = []
+    if local is not None:
+        home = local["home"]
+        limits = local["limits"]
+        for k, v in sorted(L.session_load(home).items()):
+            rows.append((k, v, "Session budget"))
+    else:
+        styles = [(i["path"], (repo / i["path"]).stat().st_size) for i in items if i["kind"] == "output style"]
+        rows.append((f"user rules file (starter `{RULES_TEMPLATE}`)", (repo / RULES_TEMPLATE).stat().st_size, "Session budget"))
+        if styles:
+            p, n = max(styles, key=lambda s: (s[1], s[0]))
+            rows.append((f"active output style (largest: `{p}`)", n, "Session budget"))
+        rows.append(("largest memory index (machine only)", "-", f"Session budget; Index budget {limits['Index budget']}"))
+    for i in items:
+        for event, name, path in i.get("hooks", []):
+            if event == "SessionStart" and path.endswith(".md"):
+                rows.append((f"`{i['name']}` session-start text (`{name}`)", Path(path).stat().st_size, "-"))
+    listing = sum(len(i["desc"].encode()) for i in items if i["kind"] in ("skill", "command"))
+    rows.append(("skill and command descriptions (the listing)", listing, "-"))
+    out = ["### What loads into every session", "",
+           f"`setup-lint` warns when the user rules file, the largest memory index and the active output style pass the Session budget of {limits['Session budget']} bytes.", "",
+           "| Item | Bytes | Lint budget |", "|---|---|---|"]
+    out += [f"| {a} | {b} | {c} |" for a, b, c in rows]
+    return "\n".join(out)
+
+
+def local_table(rows):
+    out = ["## This machine", "",
+           "Items installed here that the repo does not hold, and hooks from settings (event and script name only).", "",
+           "| Item | Kind | Layer | What it does |", "|---|---|---|---|"]
+    out += [f"| `{r['name']}` | {r['kind']} | {r['layer']} | {trim(r['desc'], r['name']) if r['desc'] else '-'} |" for r in rows]
+    if not rows:
+        out.append("| - | - | - | nothing local |")
+    return "\n".join(out)
+
+
+NEW_RULE = """## Where does a new rule go
+
+> Before adding a rule, read `## Keeping these rules clean` in `claude-md/CLAUDE.md.template`: it says which layer holds what and how to edit a rule in its home instead of appending one. A machine-only rule goes in `local-rules.md` in the config folder. After a change, run `bin/setup-map` to refresh this map; `setup-lint` fails while it is out of date."""
+
+
+def render(repo, local=None):
+    """The whole map. `local` (from local_rows) adds this machine's items, layers and real session sizes."""
+    repo = Path(repo)
+    items = discover(repo)
+    edges = references(repo, items)
+    counts = None
+    if local is not None:
+        counts = {}
+        for r in local["rows"]:
+            counts[r["layer"]] = counts.get(r["layer"], 0) + 1
+    tpl = text(repo / TEMPLATE)
+    if not tpl:
+        raise MapError(f"{TEMPLATE} is missing")
+    note = (f"<!-- Generated by bin/setup-map from {TEMPLATE} and the repo files. Do not edit by hand: "
+            "change the template or the files, then run bin/setup-map. -->\n\n")
+    body = (tpl.replace("{{hierarchy}}", hierarchy(repo, items, counts))
+            .replace("{{flow}}", flow(edges))
+            .replace("{{tables}}", tables(repo, items, edges, local))
+            .replace("{{new_rule}}", NEW_RULE))
+    out = note + body.rstrip() + "\n"
+    return out.replace(L.DASHES[0], "-").replace(L.DASHES[1], "-")
+
+
+# ---------- this machine ----------
+
+def local_rows(home, repo):
+    """Local items with their layer: local addition, local override, UNDECLARED, or DRIFT (an edited repo copy)."""
+    declared, limits, _ = L.read_local_rules(home)
+    kinds = L.local_rule_kinds(home)
+    roots = L.repo_roots(repo)
+    rows = []
+
+    def layer(name):
+        key = name if name in declared else Path(name).stem
+        if key not in declared:
+            return "UNDECLARED"
+        return "local override" if kinds.get(key, "").startswith("override") else "local addition"
+
+    shown = {"elsewhere": "LINKED ELSEWHERE", "copy": "core (plain copy)", "drift": "DRIFT", "undeclared": "UNDECLARED"}
+    for kind, item in L.installed_items(home):
+        lay = L.item_layer(item, kind, repo, roots, declared)
+        if lay == "core":
+            continue  # already in the tables
+        desc_file = item / "SKILL.md" if item.is_dir() else item
+        desc = frontmatter(desc_file).get("description", "") if desc_file.suffix == ".md" else ""
+        rows.append({"name": item.name, "kind": kind[:-1], "layer": layer(item.name) if lay == "declared" else shown[lay], "desc": desc})
+    try:
+        settings = json.loads((home / ".claude" / "settings.json").read_text())
+    except (OSError, ValueError):
+        settings = {}
+    repo_plugins = {p.name for p in (repo / "plugins").glob("*")}
+    for key in sorted((settings.get("enabledPlugins") or {}) if isinstance(settings, dict) else {}):
+        name, _, market = key.partition("@")
+        if name in repo_plugins and market == "claude-setup":
+            continue
+        rows.append({"name": key, "kind": "plugin", "layer": layer(name), "desc": ""})
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    for event, script, _ in sorted(hook_entries(hooks if isinstance(hooks, dict) else {})):
+        lay = "core script, local hook" if (repo / "bin" / script).is_file() and script not in declared else layer(script)
+        rows.append({"name": script, "kind": f"hook ({event})", "layer": lay, "desc": ""})
+    return {"home": home, "limits": limits, "rows": rows}
+
+
+# ---------- run ----------
+
+def check(repo):
+    """[] when docs/MAP.md matches what would be generated, else one line naming the command to run."""
+    repo = Path(repo)
+    try:
+        want = render(repo)
+    except (MapError, OSError) as e:
+        return [f"setup-map: {e}"]
+    if text(repo / MAP) != want:
+        return [f"{MAP} is out of date: run bin/setup-map"]
+    return []
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="setup-map", description=__doc__.split("\n\n")[0])
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--repo", dest="mode", action="store_const", const="repo", help=f"write {MAP} (default inside the repo)")
+    g.add_argument("--check", dest="mode", action="store_const", const="check", help=f"exit 1 when {MAP} is out of date")
+    g.add_argument("--local", dest="mode", action="store_const", const="local", help="print the map for this machine")
+    p.add_argument("--out", help="--local: write here instead of printing")
+    p.add_argument("--repo-path", help="the setup repo (default: the repo this script lives in)")
+    p.add_argument("--home", default=str(Path.home()), help="--local: home folder holding .claude (default: yours)")
+    args = p.parse_args(argv)
+    repo = L.find_repo(args.repo_path)
+    if not repo:
+        print("setup-map: no setup repo found (pass --repo-path)", file=sys.stderr)
+        return 2
+    cwd = Path.cwd().resolve()
+    here = None if args.repo_path else next((r for r in sorted(L.repo_roots(repo)) if r == cwd or r in cwd.parents), None)
+    repo = here or repo  # inside a checkout or worktree of the repo, map that one, not the one ~/bin links to
+    mode = args.mode or ("repo" if here else "local")
+    if args.out and mode != "local":
+        p.error("--out goes with --local")
+    try:
+        if mode == "check":
+            hits = check(repo)
+            if hits:
+                print(hits[0])
+                return 1
+            print(f"setup-map: {MAP} is current")
+            return 0
+        if mode == "repo":
+            (repo / MAP).parent.mkdir(parents=True, exist_ok=True)
+            (repo / MAP).write_text(render(repo))
+            print(f"setup-map: wrote {repo / MAP}")
+            return 0
+        out = render(repo, local_rows(Path(args.home).expanduser(), repo))
+        if args.out:
+            Path(args.out).expanduser().write_text(out)
+            print(f"setup-map: wrote {args.out}")
+        else:
+            sys.stdout.write(out)
+    except (MapError, OSError) as e:
+        print(f"setup-map: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

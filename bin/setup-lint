@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """setup-lint: fast, model-free checks that keep a Claude Code setup clean and cohesive, on the setup repo and on
-an install. Read-only except `record`, which writes the setup-audit state file.
+an install. Read-only except `record` and `mark-audited`, which write the setup-audit state file.
 
   setup-lint [check] [--json] [--summary] [--repo-only] [--repo <path>] [--home <path>]
   setup-lint record full|quick < counts.json     (the setup-audit skill saves a run's counts per kind)
+  setup-lint mark-audited                          (a full audit done by hand: clears `Setup audit: due`)
 
 Repo checks: dashes, dead paths, section references, private tokens in skills and commands, copies of a
-canonical list, dated-log rule files. Install checks: memory index and links, what loads every session,
+canonical list, dated-log rule files, docs/MAP.md current (bin/setup-map). Install checks: memory index and links, what loads every session,
 installed files that are edited copies of repo files, local items not declared in ~/.claude/config/local-rules.md.
 Limits are the constants below; the `### Lint` section of local-rules.md overrides them.
 Exit 0 pass (warnings allowed), 1 a check failed, 2 usage error. See skills/setup-audit/SKILL.md."""
 
 import argparse
 import filecmp
+import importlib.machinery
+import importlib.util
 import json
 import re
 import subprocess
@@ -216,8 +219,26 @@ def dated_log_hits(paths, share):
     return hits
 
 
+def map_current_hits(repo):
+    """docs/MAP.md matches what bin/setup-map would generate; the same code as `setup-map --check`. A repo without
+    bin/setup-map has no map to keep."""
+    script = repo / "bin" / "setup-map"
+    if not script.is_file():
+        return []
+    try:
+        loader = importlib.machinery.SourceFileLoader("setup_map", str(script))
+        spec = importlib.util.spec_from_loader("setup_map", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return mod.check(repo)
+    except Exception as e:  # a broken generator is a failed check, not a crash of the whole lint
+        return [f"bin/setup-map failed: {e}"]
+
+
 MD_LINK = re.compile(r"\]\(([^)\s]+\.md)\)")
 WIKI_LINK = re.compile(r"\[\[([^\]|#]+)")
+FENCE = re.compile(r"^\s*(```|~~~)")
+CODE_SPAN = re.compile(r"(`+).*?\1")
 
 
 def memory_hits(folder, line_max, index_budget):
@@ -243,8 +264,14 @@ def memory_hits(folder, line_max, index_budget):
             continue
         if f.name not in linked:
             warns.append(f"{f}: no index line")  # kept with the size warnings: a gap to tidy, not a broken link
+        fenced = False
         for i, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
-            for name in WIKI_LINK.findall(line):
+            if FENCE.match(line):
+                fenced = not fenced
+                continue
+            if fenced:
+                continue  # a `[[...]]` in a code block is a placeholder, not a link
+            for name in WIKI_LINK.findall(CODE_SPAN.sub("", line)):
                 name = name.strip()
                 if not ((folder / name).exists() or (folder / (name + ".md")).exists()):
                     fails.append(f"{f}:{i}: [[{name}]] points at nothing")
@@ -304,29 +331,43 @@ def repo_roots(repo):
     return roots
 
 
+def installed_items(home):
+    """(kind, path) for every installed skill, command and output style."""
+    for kind in INSTALL_KINDS:
+        folder = home / ".claude" / kind
+        for item in sorted(folder.iterdir()) if folder.is_dir() else []:
+            if not item.name.startswith("."):
+                yield kind, item
+
+
+def item_layer(item, kind, repo, roots, declared):
+    """Where an installed item comes from: core (linked to the repo), elsewhere (a repo name linked somewhere else),
+    copy (a plain copy of a repo file), drift (an edited copy), declared (in local-rules.md) or undeclared.
+    bin/setup-map uses the same answer."""
+    src = repo / kind / item.name if repo else None
+    if src and src.exists():
+        if item.is_symlink():
+            return "core" if item.resolve() in {r / kind / item.name for r in roots} else "elsewhere"
+        return "copy" if same_tree(item, src) else "drift"
+    if item.name in declared or Path(item.name).stem in declared:
+        return "declared"
+    return "core" if item.is_symlink() and roots & set(item.resolve().parents) else "undeclared"
+
+
 def install_item_hits(home, repo, declared):
     """(fails, warns): edited copies of repo files (drift), plain copies, and undeclared local items."""
     fails, warns = [], []
     roots = repo_roots(repo) if repo else set()
-    for kind in INSTALL_KINDS:
-        folder = home / ".claude" / kind
-        if not folder.is_dir():
-            continue
-        for item in sorted(folder.iterdir()):
-            if item.name.startswith("."):
-                continue
-            src = repo / kind / item.name if repo else None
-            if src and src.exists():
-                if item.is_symlink():
-                    if item.resolve() not in {r / kind / item.name for r in roots}:
-                        warns.append(f"{item}: links to {item.resolve()}, not the setup repo")
-                elif same_tree(item, src):
-                    warns.append(f"{item}: a copy of {kind}/{item.name}, not a link")
-                else:
-                    fails.append(f"{item}: drift, an edited copy of {kind}/{item.name} (upstream it or restore the link)")
-            elif item.name not in declared and Path(item.name).stem not in declared:
-                if not (item.is_symlink() and roots & set(item.resolve().parents)):
-                    warns.append(f"{item}: local {kind[:-1]} not declared in ~/.claude/config/local-rules.md")
+    for kind, item in installed_items(home):
+        layer = item_layer(item, kind, repo, roots, declared)
+        if layer == "elsewhere":
+            warns.append(f"{item}: links to {item.resolve()}, not the setup repo")
+        elif layer == "copy":
+            warns.append(f"{item}: a copy of {kind}/{item.name}, not a link")
+        elif layer == "drift":
+            fails.append(f"{item}: drift, an edited copy of {kind}/{item.name} (upstream it or restore the link)")
+        elif layer == "undeclared":
+            warns.append(f"{item}: local {kind[:-1]} not declared in ~/.claude/config/local-rules.md")
     return fails, warns
 
 
@@ -334,7 +375,17 @@ def install_item_hits(home, repo, declared):
 
 def read_local_rules(home):
     """(declared names, limits, private names) from ~/.claude/config/local-rules.md; missing file means defaults."""
-    limits, declared, private = dict(LIMITS), set(), []
+    declared, limits, private = _parse_local_rules(home)
+    return set(declared), limits, private
+
+
+def local_rule_kinds(home):
+    """{declared name: its line's text after the colon}, which starts with `addition` or `override`."""
+    return _parse_local_rules(home)[0]
+
+
+def _parse_local_rules(home):
+    limits, declared, private = dict(LIMITS), {}, []
     path = home / ".claude" / "config" / "local-rules.md"
     if not path.is_file():
         return declared, limits, private
@@ -350,7 +401,7 @@ def read_local_rules(home):
         if key.startswith("<") or value.startswith("<"):
             continue  # an unfilled placeholder from the example
         if section.startswith("local rules"):
-            declared.add(key)
+            declared[key] = value.lower()
         elif section.startswith("lint"):
             if key == "Private names":
                 private = [n.strip() for n in value.split(",") if n.strip()]
@@ -413,6 +464,22 @@ def audit_due(home, repo, limits, today=None):
     return False, f"last full audit {last}"
 
 
+def save_state(home, state):
+    path = state_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def mark_audited(home, today=None):
+    """Record a full audit done without the skill's counts, so `Setup audit: due` clears. Adds no run to the trend."""
+    state = load_state(home)
+    state["last_full"] = (today or date.today()).isoformat()
+    save_state(home, state)
+    return f"Marked a full setup audit done on {state['last_full']}."
+
+
 def record(home, mode, counts, today=None):
     """Save a run's counts per kind and say how they moved since the last run of the same mode."""
     state = load_state(home)
@@ -423,11 +490,7 @@ def record(home, mode, counts, today=None):
     state["runs"] = runs[-20:]
     if mode == "full":
         state["last_full"] = day
-    path = state_path(home)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=2) + "\n")
-    tmp.replace(path)
+    save_state(home, state)
     if not prev:
         return f"Recorded the first {mode} run."
     total, before = sum(counts.values()), sum(prev["counts"].values())
@@ -463,6 +526,7 @@ def run_checks(repo, home, repo_only=False):
         add("private-tokens", "fail", private_token_hits(repo, instr, private))
         add("canonical-copies", "fail", canonical_copy_hits(repo, instr))
         add("dated-log", "warn", dated_log_hits([(f, repo / f) for f in instr], limits["Dated share"]))
+        add("map-current", "fail", map_current_hits(repo))
     out = {"checks": results}
     if repo_only:
         return out
@@ -499,7 +563,7 @@ def summary(out):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="setup-lint", description=__doc__.split("\n\n")[0])
-    p.add_argument("mode", nargs="?", default="check", choices=["check", "record"])
+    p.add_argument("mode", nargs="?", default="check", choices=["check", "record", "mark-audited"])
     p.add_argument("kind", nargs="?", choices=["full", "quick"], help="record: which audit ran")
     p.add_argument("--json", action="store_true", help="print everything as JSON (for the setup-audit skill)")
     p.add_argument("--summary", action="store_true", help="print only the summary and audit-due lines (for tidy)")
@@ -509,6 +573,9 @@ def main(argv=None):
     args = p.parse_args(argv)
     home = Path(args.home).expanduser()
     repo = find_repo(args.repo)
+    if args.mode == "mark-audited":
+        print(mark_audited(home))
+        return 0
     if args.mode == "record":
         if not args.kind:
             p.error("record needs full or quick")
