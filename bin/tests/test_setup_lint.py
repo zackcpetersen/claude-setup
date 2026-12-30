@@ -152,6 +152,26 @@ class AuditDue(Tmp):
         self.assertTrue(due)
         self.assertIn("rule files changed", why)
 
+    def test_same_minute_edits_before_the_mark_do_not_count(self):
+        limits = dict(L.LIMITS, **{"Audit after changes": 0})
+        f = self.write(self.home / ".claude/config/before.md", "x\n")
+        past = time.time() - 30
+        os.utime(f, (past, past))  # edited today, just before the audit
+        L.mark_audited(self.home)
+        self.assertFalse(L.audit_due(self.home, None, limits)[0])
+        f = self.write(self.home / ".claude/config/after.md", "x\n")
+        later = time.time() + 5
+        os.utime(f, (later, later))  # an edit after the mark counts
+        due, why = L.audit_due(self.home, None, limits)
+        self.assertTrue(due)
+        self.assertIn("1 rule files changed", why)
+
+    def test_day_only_state_reads_as_the_end_of_that_day(self):
+        self.write(self.home / ".claude/setup-audit/state.json", json.dumps({"last_full": date.today().isoformat()}))
+        limits = dict(L.LIMITS, **{"Audit after changes": 0})
+        self.write(self.home / ".claude/config/today.md", "x\n")
+        self.assertFalse(L.audit_due(self.home, None, limits)[0])
+
     def test_mark_audited_clears_due_without_a_run(self):
         L.record(self.home, "full", {"STALE": 2}, date(2026, 11, 1))
         self.assertTrue(L.audit_due(self.home, None, L.LIMITS)[0])

@@ -20,7 +20,7 @@ import json
 import re
 import subprocess
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 
 # ---------- limits (override in the `### Lint` section of ~/.claude/config/local-rules.md) ----------
@@ -425,16 +425,18 @@ def load_state(home):
 
 
 def changed_rule_files(home, repo, since):
-    """Rule files changed since a date: instruction files in the repo's git log, local rule files by mtime."""
+    """Rule files changed strictly after a moment (a datetime): instruction files in the repo's git log, local rule
+    files by mtime. Known limit: the git log goes by commit date, so a commit made before the audit but pulled after
+    it does not count."""
     changed = set()
     if repo:
         try:
-            out = subprocess.run(["git", "-C", str(repo), "log", f"--since={since} 00:00", "--name-only", "--format="],
+            out = subprocess.run(["git", "-C", str(repo), "log", f"--since={since.isoformat()}", "--name-only", "--format="],
                                  capture_output=True, text=True).stdout
             changed |= {f for f in out.splitlines() if f and is_instruction_file(f)}
         except OSError:
             pass
-    cutoff = datetime.combine(since, datetime.min.time()).timestamp()
+    cutoff = since.timestamp()
     local = [home / ".claude" / "CLAUDE.md", *(home / ".claude" / "config").glob("*.md")]
     for kind in INSTALL_KINDS:
         folder = home / ".claude" / kind
@@ -448,17 +450,20 @@ def changed_rule_files(home, repo, since):
 
 def audit_due(home, repo, limits, today=None):
     today = today or date.today()
-    last = load_state(home).get("last_full")
+    state = load_state(home)
+    last = state.get("last_full")
     if not last:
         return True, "no full audit on record"
     try:
         last_day = date.fromisoformat(last)
-    except ValueError:
+        # The moment of the audit; a state file from before it was kept counts as the end of that day.
+        at = datetime.fromisoformat(state["last_full_at"]) if state.get("last_full_at") else datetime.combine(last_day, time.max)
+    except (ValueError, TypeError):
         return True, "unreadable state file"
     age = (today - last_day).days
     if age > limits["Audit every days"]:
         return True, f"last full audit {age} days ago"
-    n = changed_rule_files(home, repo, last_day)
+    n = changed_rule_files(home, repo, at)
     if n > limits["Audit after changes"]:
         return True, f"{n} rule files changed since {last}"
     return False, f"last full audit {last}"
@@ -472,10 +477,17 @@ def save_state(home, state):
     tmp.replace(path)
 
 
+def audit_moment(today=None):
+    """(day, moment) of an audit: now, or the end of a given day (tests and back-dated records)."""
+    at = datetime.combine(today, time.max) if today else datetime.now()  # seconds only: an edit in the same second counts, which only over-counts
+    return at.date().isoformat(), at.replace(microsecond=0).isoformat()
+
+
 def mark_audited(home, today=None):
-    """Record a full audit done without the skill's counts, so `Setup audit: due` clears. Adds no run to the trend."""
+    """Record a full audit done by hand, without the skill's counts, so `Setup audit: due` clears. Adds no run to
+    the trend. Only rule files changed after this moment count toward the next audit."""
     state = load_state(home)
-    state["last_full"] = (today or date.today()).isoformat()
+    state["last_full"], state["last_full_at"] = audit_moment(today)
     save_state(home, state)
     return f"Marked a full setup audit done on {state['last_full']}."
 
@@ -485,11 +497,11 @@ def record(home, mode, counts, today=None):
     state = load_state(home)
     runs = state.get("runs", [])
     prev = next((r for r in reversed(runs) if r.get("mode") == mode), None)
-    day = (today or date.today()).isoformat()
+    day, at = audit_moment(today)
     runs.append({"date": day, "mode": mode, "counts": counts})
     state["runs"] = runs[-20:]
     if mode == "full":
-        state["last_full"] = day
+        state["last_full"], state["last_full_at"] = day, at
     save_state(home, state)
     if not prev:
         return f"Recorded the first {mode} run."

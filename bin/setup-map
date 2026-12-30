@@ -527,6 +527,7 @@ def main(argv=None):
             return 0
         out = render(repo, local_rows(Path(args.home).expanduser(), repo))
         if args.out:
+            Path(args.out).expanduser().parent.mkdir(parents=True, exist_ok=True)
             Path(args.out).expanduser().write_text(out)
             print(f"setup-map: wrote {args.out}")
         else:
