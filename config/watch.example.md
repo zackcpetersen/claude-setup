@@ -7,6 +7,7 @@
 - Connectors: slack mcp__plugin_slack_slack__ <!-- Slack tool name prefix; the Slack poll loads only this plugin's server, which keeps each poll under a cent -->
 - Slack poll: <on|off> <!-- on means board rollover starts `~/bin/wait-for slack` in the background; this line is the standing yes -->
 - Slack poll every: 5m
+- Overnight: off <!-- off, the default (a missing line means off): board wrap stops every wait, poll, loop and agent the session started, and the next day's rollover restarts the daytime ones. on: wrap stops only the Slack poll and other waits run overnight. The rule: the watch skill's Overnight section -->
 - Slack poll model: haiku <!-- the cheap model that reads Slack; it collects, the main session decides -->
 - Slack poll triggers: mentions, dms, group-dms, user-groups, thread-replies <!-- add `keywords` to also match the Keywords line -->
 - Slack poll user groups: <@team-handle, @other-handle> <!-- groups you belong to; the Slack tools cannot list membership, so this line is the source -->

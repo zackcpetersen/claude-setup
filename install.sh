@@ -6,17 +6,27 @@ set -euo pipefail
 # `git commit` away from being backed up. CLAUDE.md is COPIED (never linked)
 # because it gets personalized per machine.
 #
-# Safe to re-run. Existing regular files are backed up to <name>.bak first.
+# Safe to re-run. An existing regular file or folder that differs from the repo's is
+# backed up, then replaced by the link, so updates always land: to <name>.bak, or to
+# <name>.bak.<timestamp> when a .bak is already there (an older backup is never
+# overwritten). One that matches the repo's exactly is replaced with no backup.
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 link() {
-  local src="$1" dest="$2"
+  local src="$1" dest="$2" bak
   if [[ -L "$dest" ]]; then
     rm "$dest"
   elif [[ -e "$dest" ]]; then
-    echo "  Backing up existing $dest -> $dest.bak"
-    mv "$dest" "$dest.bak"
+    if diff -rq "$src" "$dest" >/dev/null 2>&1; then
+      rm -rf "$dest"
+    else
+      bak="$dest.bak"
+      [[ -e "$bak" || -L "$bak" ]] && bak="$dest.bak.$(date +%Y%m%d-%H%M%S)"
+      [[ -e "$bak" || -L "$bak" ]] && bak="$bak.$$"
+      mv "$dest" "$bak"
+      echo "  Backed up your edited $dest to $bak and replaced it with the repo's (diff them and port anything missing)"
+    fi
   fi
   ln -s "$src" "$dest"
   echo "  Linked $dest -> $src"

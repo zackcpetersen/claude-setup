@@ -27,7 +27,7 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `output-styles/direct.md` | "Direct" output style - answer first, plain english, no hedging | `~/.claude/output-styles/` (symlink) |
 | `output-styles/momentum.md` | "Momentum" output style - Direct plus progress tracking and one next action | `~/.claude/output-styles/` (symlink) |
 | `output-styles/tldr.md` | "TLDR" output style - 1-3 sentences, expands only on request | `~/.claude/output-styles/` (symlink) |
-| `output-styles/eli5.md` | "ELI5" output style - very simple words, context first | `~/.claude/output-styles/` (symlink) |
+| `output-styles/eli5.md` | "ELI5" output style - very simple words, the answer first | `~/.claude/output-styles/` (symlink) |
 | `output-styles/product.md` | "Product" output style - ELI5 plus lead engineer to product owner, with the decision card | `~/.claude/output-styles/` (symlink) |
 | `bin/query_db` | Read-only Postgres query helper | `~/bin/` (symlink) |
 | `bin/worktree` | Multi-repo git worktree manager | `~/bin/` (symlink) |
@@ -66,7 +66,7 @@ Symlinks mean edits made on any machine land in this repo's working tree - commi
 
 Personal values in `~/.claude/CLAUDE.md` and the config files, and this machine's own rules, stay. Nothing here overwrites them.
 
-1. Run `~/Projects/claude-setup/update.sh` (see "Updating an existing machine" below for what it prints). It pulls, relinks through `install.sh` (a regular file in the way is moved to `<name>.bak` first), and prints the changelog entries since your last sync, the template sections your `~/.claude/CLAUDE.md` lacks, leftover `.bak` files and plugin drift. Work through the changelog entries it prints, oldest first (from the bottom of the printed list up).
+1. Run `~/Projects/claude-setup/update.sh` (see "Updating an existing machine" below for what it prints). It pulls, relinks through `install.sh` (a regular file in the way that differs from the repo's is moved to `<name>.bak`, or `<name>.bak.<timestamp>` when a `.bak` exists, then replaced), and prints the changelog entries since your last sync, the template sections your `~/.claude/CLAUDE.md` lacks, leftover `.bak` files and plugin drift. Work through the changelog entries it prints, oldest first (from the bottom of the printed list up).
 2. Plugins: for each plugin update.sh says has drifted, run the command it prints (marketplace update, uninstall, install), so you end on the version in each `plugins/<name>/.claude-plugin/plugin.json` (`/plugin list` shows what is installed). Install any of the three that is missing: section 4.
 3. Bring `~/.claude/CLAUDE.md` up to `claude-md/CLAUDE.md.template` by hand. Copy it aside first. Diff the whole file against the template and copy every new section or changed line, keeping your filled-in values; the changelog entries from step 1 say what changed. A line your file already says in its own words needs no change. The biggest changes, from 2026-12-30:
    - the `## Which rule wins` and `## Keeping these rules clean` sections at the top;
@@ -111,7 +111,8 @@ The manual equivalent, and what `update.sh` does under the hood:
 
 1. Relink. Pick one:
    - `./install.sh` relinks everything: commands, skills, output styles, and
-     the `~/bin` scripts. Existing regular files are moved to `<name>.bak`.
+     the `~/bin` scripts. An existing regular file that differs is moved to
+     `<name>.bak` (`<name>.bak.<timestamp>` when a `.bak` exists).
      If your `~/bin/query_db` or `~/bin/worktree` are older customized copies,
      this replaces them with the generic versions, so check first.
    - Or link only the commands (mirror the loop for `skills/*/` and
@@ -137,15 +138,29 @@ The manual equivalent, and what `update.sh` does under the hood:
 4. Confirm: `ls -la ~/.claude/commands/` shows symlinks into the repo, and
    `/pr`, `/babysit-pr`, `/self-review`, `/start-ticket` appear exactly once
    in the slash command list.
-5. For each `.bak`: `diff <name>.bak <name>`. If the `.bak` has anything the
-   repo file lacks, port it into the repo file and commit. Only then delete
-   the `.bak`. A `.bak` is only ever written when a regular file is replaced,
+5. For each `.bak` (and `.bak.<timestamp>`): `diff <name>.bak <name>`. If the
+   backup has anything the repo file lacks, port it into the repo file and
+   commit. Only then delete it. A backup is only ever written when a regular
+   file that differs from the repo's is replaced,
    so once the link exists no later run will recreate it. Diff before deleting.
 
 ### Changelog: changes that need per-machine action
 
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
+
+- 2026-12-30: Nothing runs overnight by default now. Board wrap stops
+  every wait, poll, loop and agent the session started, and the next
+  day's rollover restarts the Slack poll and PR waits (the watch skill,
+  Overnight). Per machine: run ./update.sh. To keep the old behaviour
+  (waits other than the Slack poll run overnight), add
+  `- Overnight: on` to the `### Watches` section of
+  `~/.claude/config/watch.md`; a missing line means off. Same day: the
+  merge standing yes now stops to show you anything an approver wrote
+  with or after the approval, `/pr` follows the pull request rules in
+  your CLAUDE.md before its own, and `install.sh` backs up an edited
+  installed file to `<name>.bak.<timestamp>` when a `.bak` already
+  exists. No other step needed.
 
 - 2026-12-30: The board's standup has one format, replacing the
   short, detailed and layered styles of the 12-21 and 12-28 entries

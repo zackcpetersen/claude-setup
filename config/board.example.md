@@ -20,7 +20,7 @@
 
 #### Standing yeses (`board` skill)
 <!-- Optional. Each line is off when missing; `off` keeps the ask. The Always ask list in CLAUDE.md always asks. -->
-- Ship-it standing yes: off <!-- on: after a fresh review finds no must-fix and the tests pass, commit, push and open the PR without the ship-it ask; a must-fix, a failing test or a plan marked `Risk: high` still stops and asks -->
+- Ship-it standing yes: off <!-- on: commit, push and open the PR without the ship-it ask only when all three hold: the plan says `Risk: low`, a fresh review finds no must-fix, and the tests pass. Anything else asks: a `Risk: high` plan, a plan with no `Risk:` line, a must-fix or a failing test. This line is the rule's one home; other files point here -->
 - Plan auto-start: off <!-- on: a plan starts without the approval ask when it is 3 PRs or fewer, reversible, inside an already approved project and changes no scope or dates; anything else asks -->
 - Decided by default digest: off <!-- on: every choice the session made on its own goes on the day row under "Decided by default" with a one-line reason, most important first (risky or unusual entries on top); the session asks about unseen entries in one grouped question and then marks them seen, with no checkbox to tick; off: the list stays in the plan file only -->
 

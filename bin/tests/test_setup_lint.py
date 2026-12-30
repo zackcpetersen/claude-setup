@@ -56,6 +56,16 @@ class RepoChecks(Tmp):
         self.assertEqual(L.canonical_copy_hits(self.repo, files, canon),
                          ["skills/copy/SKILL.md: holds a copy of `### Merge rule` (home: skills/home/SKILL.md)"])
 
+    def test_real_canonical_homes_hold_their_rule_once(self):
+        for phrase, home in L.CANONICAL.items():
+            text = (REPO / home).read_text()
+            self.assertTrue(any(ln.strip().lstrip("-* ").startswith(phrase) for ln in text.splitlines()), (phrase, home))
+        self.write(self.repo / "skills/board/start.md", "- Ship-it standing yes: on when the review is clean\n")
+        self.write(self.repo / "skills/other/SKILL.md", "### Overnight\nstop all\n")
+        hits = L.canonical_copy_hits(self.repo, ["skills/board/start.md", "skills/other/SKILL.md"])
+        self.assertEqual(hits, ["skills/board/start.md: holds a copy of `Ship-it standing yes:` (home: config/board.example.md)",
+                                "skills/other/SKILL.md: holds a copy of `### Overnight` (home: skills/watch/SKILL.md)"])
+
     def test_dated_log(self):
         dated = self.write(self.root / "dated.md", "".join(f"- 2026-12-{d:02d}: rule {d}\n" for d in range(1, 9)) + "- a\n- b\n")
         clean = self.write(self.root / "clean.md", "".join(f"- rule {d}\n" for d in range(12)) + "- (2026-12-01) one\n")
@@ -74,7 +84,7 @@ class MemoryChecks(Tmp):
         self.write(self.mem / "MEMORY.md", "- [A](a.md) - a\n- [B](b.md) - b\n- [Missing](missing.md) - " + "y" * 60 + "\n")
 
     def test_index_links_and_sizes(self):
-        fails, warns = L.memory_hits(self.mem, 50, 100)
+        fails, warns, _ = L.memory_hits(self.mem, 50, 100)
         self.assertEqual(sorted(f.split(": ", 1)[1] for f in fails), ["[[gone]] points at nothing", "index line points at missing missing.md"])
         self.assertTrue(any("no index line" in w and "loose.md" in w for w in warns))
         self.assertTrue(any("characters (limit 50)" in w for w in warns))
@@ -84,12 +94,27 @@ class MemoryChecks(Tmp):
         (self.mem / "loose.md").unlink()
         self.write(self.mem / "a.md", "See [[b]].\n")
         self.write(self.mem / "MEMORY.md", "- [A](a.md)\n- [B](b.md)\n")
-        self.assertEqual(L.memory_hits(self.mem, 350, 25000), ([], []))
+        self.assertEqual(L.memory_hits(self.mem, 350, 25000), ([], [], []))
+
+    def test_links_match_frontmatter_names_and_spellings(self):
+        self.write(self.mem / "b.md", "---\nname: the-b-memory\ndescription: x\n---\nbody\n")
+        self.write(self.mem / "under_score.md", "x\n")
+        self.write(self.mem / "a.md", "[[the-b-memory]] [[the_b_memory]] [[b]] [[b.md]] [[under-score]] [[under_score]]\n")
+        fails, _, archived = L.memory_hits(self.mem, 350, 25000)
+        self.assertEqual([f.split(": ", 1)[1] for f in fails], ["index line points at missing missing.md"])
+        self.assertEqual(archived, [])
+
+    def test_archived_target_is_its_own_quieter_result(self):
+        self.write(self.mem / "archive/old.md", "---\nname: old-memory\n---\nx\n")
+        self.write(self.mem / "a.md", "See [[old-memory]], [[old]] and [[gone]].\n")
+        fails, _, archived = L.memory_hits(self.mem, 350, 25000)
+        self.assertEqual(sorted(f.split(": ", 1)[1] for f in fails), ["[[gone]] points at nothing", "index line points at missing missing.md"])
+        self.assertEqual([a.split(": ", 1)[1] for a in archived], ["[[old-memory]] is archived", "[[old]] is archived"])
 
 
     def test_links_in_code_are_placeholders(self):
         self.write(self.mem / "a.md", "Fill `[[Licence Number]]` here.\n```\nname: [[Placeholder]]\n```\nSee [[b]] and [[gone]].\n")
-        fails, _ = L.memory_hits(self.mem, 350, 25000)
+        fails, _, _ = L.memory_hits(self.mem, 350, 25000)
         self.assertEqual(sorted(f.split(": ", 1)[1] for f in fails), ["[[gone]] points at nothing", "index line points at missing missing.md"])
 
 

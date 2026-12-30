@@ -259,7 +259,8 @@ def standing_check(repo, number, head, line, cfg):
         info = json.loads(run_cmd(["gh", "pr", "view", str(number), "--repo", repo, "--json", "author,labels,body"]))
         me = run_cmd(["gh", "api", "user", "--jq", ".login"]).strip()
         rows = run_cmd(["gh", "api", f"repos/{repo}/pulls/{number}/reviews", "--paginate", "--jq",
-                        ".[] | [.user.login, .user.type, .state, .commit_id] | @tsv"]).splitlines()
+                        ".[] | [.user.login, .user.type, .state, .commit_id, .submitted_at, .body // \"\"] | @tsv"]
+                       ).splitlines()
     except (subprocess.SubprocessError, OSError, ValueError):
         return "standing=no:unreadable"
     author = (info.get("author") or {}).get("login") or ""
@@ -267,8 +268,9 @@ def standing_check(repo, number, head, line, cfg):
         return "standing=no:not-own-pr"
     # A bot can approve under a login without "[bot]", so judge by user.type; only an approval of this exact head counts,
     # or of an earlier head when everything since is a sync with the default branch (sync_since_approval).
-    approved = [f[3] for f in (r.split("\t") for r in rows)
-                if len(f) == 4 and f[1] == "User" and f[2] == "APPROVED" and f[0] != author]
+    approvals = [f for f in (r.split("\t") for r in rows)
+                 if len(f) >= 4 and f[1] == "User" and f[2] == "APPROVED" and f[0] != author]
+    approved = [f[3] for f in approvals]
     if not approved:
         return "standing=no:no-human-approval-on-head"
     synced = head not in approved
@@ -279,7 +281,7 @@ def standing_check(repo, number, head, line, cfg):
     # Every review comment answered: no reviewer (person or bot) still at CHANGES_REQUESTED, no unresolved review thread.
     latest = {}
     for f in (r.split("\t") for r in rows):
-        if len(f) == 4 and f[2] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+        if len(f) >= 4 and f[2] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             latest[f[0]] = f[2]  # the API lists reviews oldest first, so the last verdict wins
     if "CHANGES_REQUESTED" in latest.values():
         return "standing=no:changes-requested"
@@ -290,9 +292,56 @@ def standing_check(repo, number, head, line, cfg):
         return "standing=no:unresolved-threads"
     labels = [lab.get("name", "") for lab in info.get("labels") or []]
     risk = risk_level(labels, info.get("body"), cfg["risk_labels"], cfg["risk_lines"], cfg["safe_labels"], cfg["safe_lines"])
-    if synced:
-        return "standing=no:risk-high-after-approval" if risk == "high" else f"standing=ok risk={risk} synced-after-approval"
-    return f"standing=ok risk={risk}"
+    if synced and risk == "high":
+        return "standing=no:risk-high-after-approval"
+    texts = approver_texts(repo, number, approvals, rows)
+    if texts is None:
+        return "standing=no:unreadable"
+    result = f"risk={risk}" + (" synced-after-approval" if synced else "")
+    if texts:
+        # A script cannot tell praise from a request, so it never passes silently: the session reads the text and
+        # judges it under the watch skill's Standing merge check. The JSON stays last on the line.
+        return f"standing=look:approver-text {result} texts=" + json.dumps(texts, ensure_ascii=False)
+    return f"standing=ok {result}"
+
+
+def _untsv(text):
+    """Undo jq's @tsv escapes so a comment reads as written."""
+    out, i = [], 0
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text):
+            out.append({"t": "\t", "n": "\n", "r": "\r", "\\": "\\"}.get(text[i + 1], text[i + 1]))
+            i += 2
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def approver_texts(repo, number, approvals, rows):
+    """What each human approver wrote with or after their approval: the approving review's body, and any later
+    review, PR comment or inline comment of theirs. A list of {by, kind, at, text}; None when it cannot be read."""
+    since = {}
+    texts = []
+    for f in approvals:  # the API lists reviews oldest first, so each approver's last approval wins
+        since[f[0]] = f[4] if len(f) > 4 else ""
+    for f in approvals:
+        if len(f) > 5 and f[4] == since[f[0]] and f[5].strip():
+            texts.append({"by": f[0], "kind": "approval", "at": f[4], "text": _untsv(f[5])})
+    for f in (r.split("\t") for r in rows):
+        if len(f) > 5 and f[0] in since and f[2] != "APPROVED" and f[4] > since[f[0]] and f[5].strip():
+            texts.append({"by": f[0], "kind": "review", "at": f[4], "text": _untsv(f[5])})
+    jq = ".[] | [.user.login, .created_at, .body // \"\"] | @tsv"
+    try:
+        for kind, path in (("comment", f"repos/{repo}/issues/{number}/comments"),
+                           ("inline", f"repos/{repo}/pulls/{number}/comments")):
+            for row in run_cmd(["gh", "api", path, "--paginate", "--jq", jq]).splitlines():
+                f = row.split("\t")
+                if len(f) == 3 and f[0] in since and f[1] > since[f[0]] and f[2].strip():
+                    texts.append({"by": f[0], "kind": kind, "at": f[1], "text": _untsv(f[2])})
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+    return sorted(texts, key=lambda t: t["at"])
 
 
 def _compare(repo, base, head):
