@@ -22,6 +22,8 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `output-styles/direct.md` | "Direct" output style - answer first, plain english, no hedging | `~/.claude/output-styles/` (symlink) |
 | `output-styles/momentum.md` | "Momentum" output style - Direct plus progress tracking and one next action | `~/.claude/output-styles/` (symlink) |
 | `output-styles/tldr.md` | "TLDR" output style - 1-3 sentences, expands only on request | `~/.claude/output-styles/` (symlink) |
+| `output-styles/eli5.md` | "ELI5" output style - very simple words, context first | `~/.claude/output-styles/` (symlink) |
+| `output-styles/product.md` | "Product" output style - ELI5 plus lead engineer to product owner, with the decision card | `~/.claude/output-styles/` (symlink) |
 | `bin/query_db` | Read-only Postgres query helper | `~/bin/` (symlink) |
 | `bin/worktree` | Multi-repo git worktree manager | `~/bin/` (symlink) |
 | `bin/wait-for` | Background wait the `watch` skill starts: PR, deploy, Dagster run or Slack poll, one event line then exit (Python 3 standard library; tests in `bin/tests/`) | `~/bin/` (symlink) |
@@ -107,6 +109,16 @@ The manual equivalent, and what `update.sh` does under the hood:
 
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
+
+- 2026-12-30: Product mode, an experiment (review 2027-01-06). The
+  session acts as your lead engineer and talks to you as product owner;
+  see README, Product mode. New output styles ELI5 and Product. Per
+  machine: run ./update.sh. If you had your own
+  `~/.claude/output-styles/eli5.md`, it is moved to `eli5.md.bak`;
+  diff it against the repo file and port anything missing. To turn it
+  on, add `- Product mode: on` to `~/.claude/config/board.md` and run
+  `/output-style Product`; to turn it off, set `off` and run
+  `/output-style ELI5`.
 
 - 2026-12-28: The board's standup has a third style, `layered`: one
   item per project, each a bold line to say aloud plus a folded Context
@@ -506,7 +518,7 @@ And install the plugins you use via `/plugin` (at minimum, your tracker's plugin
 
 ## 5. Sanity check
 
-Open Claude Code anywhere and run `/pr`, `/babysit-pr`, `/self-review`, or `/start-ticket` - they should appear in the slash-command list. `/output-style` should list Direct, Momentum, and TLDR. `worktree help` and `query_db` with no args should both print usage.
+Open Claude Code anywhere and run `/pr`, `/babysit-pr`, `/self-review`, or `/start-ticket` - they should appear in the slash-command list. `/output-style` should list Direct, ELI5, Momentum, Product, and TLDR. `worktree help` and `query_db` with no args should both print usage.
 
 For the plugins, open a fresh session and check:
 

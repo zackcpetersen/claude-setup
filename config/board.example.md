@@ -11,6 +11,7 @@
 - Memory dir: <path to the Claude memory directory for this machine>
 - Watch-slack state file: ~/.claude/watch-sweep.json <!-- holds the declined list for the board's NUDGE? and PROPOSE questions; the main session writes it -->
 - WIP limits (starting values, tune after a week): max_streams 3, max_needs_you 7, carry_flag_days 3
+- Product mode: off <!-- experiment; missing means off. on: the session acts as your lead engineer (the board skill's `## Product mode`): it makes routine engineering calls itself, brings you only product calls on one decision card, and writes tickets, PR bodies and Your view product-first; pair it with `/output-style Product` -->
 - Projects data source: <collection://... of the Projects database, optional> <!-- one row per workstream; the board appends progress and decisions to its pages -->
 - Oncall: <yes|no> <!-- flip at the start of each rotation week; `no` means the board never reads alert channels or tracks alerts -->
 - Standup time: <Mon 09:00, Wed 09:00; local time, one entry per standup day; optional> <!-- the first checkpoint less than 90 minutes before it refreshes the standup once; without the line only /board standup refreshes it -->

@@ -317,6 +317,7 @@ Steps:
    - Apply /start-ticket Step 2 items 5 to 8 and Step 3b. The plan MUST have these sections, filled: `## Steps` numbered to the real finish, tail included (review comments, prod check, consumer confirmation, docs); `## Expected follow-ups`, each `included` or `cut: <reason>`; `Risk: low|high - <one plain reason>` (prod data, access rules, a customer-facing flow or a repo-wide change is high); `Auto-start: yes|no - <reason>` (yes only when 3 PRs or fewer, reversible, inside an already approved project, no change to scope or dates).
    - Any choice with a reversible recommended option is taken and listed under `## Decided by default` as `<what>. Why: <reason>.`, two plain sentences a non-expert follows, most important first: anything risky, unusual or easy to miss later at the top, marked `(look at this)`. Only points on the still-the-user's list (sends, prod runs, money, scope, dates, anything hard to undo) or with no option to recommend go under `## Blocked: no reversible default`.
 2. Return: the plan path, a summary of at most 10 lines, the test strategy in 3 lines, the Risk and Auto-start lines, the step count (`<m> steps incl. tail`), the Decided by default list, and the Blocked: no reversible default list (empty when none). No other open questions.
+Product mode is {{product_mode}}. When it is `on`, write each `Blocked: no reversible default` line in the shape SKILL.md (next to this file) gives under `## Product mode`, with the impact of each option. With it on, both the plan file's opening summary and your returned summary use that section's ticket shape.
 ```
 
 ## Implementer (model: opus, general-purpose, name `<key>-impl`)
@@ -335,6 +336,7 @@ Rules:
 User notes from approval: {{approval_notes}}
 
 Return: `git -C {{worktree_path}} status --short`, a diff summary per file (what changed and why), tests added, and anything in the plan you could not do.
+Product mode is {{product_mode}}. When it is `on`, write each `Blocked: no reversible default` line in the shape SKILL.md (next to this file) gives under `## Product mode`, with the impact of each option.
 ```
 
 ## Reviewer (model: opus, general-purpose, name `<key>-review`)
@@ -351,6 +353,7 @@ Nothing is committed yet, so review the WORKING TREE, not the branch: `git -C {{
 4. Do NOT edit, commit or push anything.
 
 Return only problems, each marked must-fix, should-fix or defer: file, line, one-sentence defect, failure scenario, confidence. Should-fix findings land in this same PR. Mark one `defer` only when it collides with another open PR (name it: `gh pr list --repo {{repo}} --state open`) or is outside this ticket's scope, and give a proposed follow-up ticket title. Also check the plan's numbered tail: name any step the diff should have covered and did not. If nothing was found, say what you checked.
+Product mode is {{product_mode}}. When it is `on`, a finding only the user can settle (on the still-the-user's list in SKILL.md, next to this file) is reported as a `Blocked: no reversible default` line in the shape SKILL.md gives under `## Product mode`, with the impact of each option, and also marked must-fix, so it never ships without the user's answer.
 ```
 
 ## PR agent (model: opus, general-purpose, name `<key>-pr`)

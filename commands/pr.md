@@ -81,6 +81,8 @@ Write the description in the user's voice (the skill named in the `### Writing v
 - **Issue Tracking**: Link to the ticket (if provided). Omit the link in a no-ticket repo.
 - **Checklist**: Verify all items are addressed
 
+When `~/.claude/config/board.md` says `Product mode: on`, write the body in the board skill's ticket shape (its `## Product mode` section): the product part fills the description and Why, and the engineering detail goes under an `Engineering notes` heading.
+
 ### 4. Self Review + Babysit Until CI Is Green
 
 Once the PR is created, run a self code review in the background while CI runs (4c says who waits on CI). `/pr` is not finished until CI has settled (green, or blocked in a way that needs human input) and the review has come back; in the main session both run in the background, and the session does the 4d join once both results are in.

@@ -64,6 +64,8 @@ The plan file has three sections the session keeps current:
 - `## Blocked: no reversible default`: only points still the user's call (sends, prod runs, money, scope, timeline, anything hard to undo, and merges or ship-its no standing yes covers) or with no option to recommend, each `<question> | options | recommended if any`. All of them are asked in the one plan-approval ask. Empty is the normal case.
 - `## Decisions`: answers the user gives later. The session writes them here; agents working from the plan re-read this section before they report.
 
+When `~/.claude/config/board.md` says `Product mode: on`, the plan file opens with a summary in the board skill's ticket shape (a dispatched planner's short summary uses it too) (its `## Product mode` section), and the plan's `## Blocked: no reversible default` lines carry each option's impact in the shape that section gives.
+
 ### Step 4: Self-review, then Exit Plan Mode
 
 Run `/self-review` on the plan first (CLAUDE.md's Plan Review rule) and fold in its findings. Then use `ExitPlanMode` to present the plan for user approval, unless the board's plan auto-start applies (board skill start.md step 4).

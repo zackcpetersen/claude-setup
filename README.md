@@ -47,6 +47,17 @@ Installed to `~/.claude/output-styles/`, switched with `/output-style`.
 - **Direct** - Answer first, plain english, steps over paragraphs, one clear recommendation, no hedging or filler. Warm rather than curt.
 - **Momentum** - Direct plus explicit progress tracking, real time estimates instead of vague ones, and one concrete next action at the end whenever work remains that only you can do.
 - **TLDR** - One to three sentences by default. Expands only when you ask for more.
+- **ELI5** - Very simple words, a little context first, one idea at a time. The plain default to return to when Product mode is off.
+- **Product** - ELI5 plus a lead-engineer voice for a product owner: every update leads with the outcome, who is affected, the business impact, the risk and the date; code names only on request; every call brought to you comes as one fixed decision card.
+
+### Product mode (experiment)
+
+You act as product owner and the main session acts as your lead engineer. It runs the other agents, makes routine engineering calls itself (logged under Decided by default), and brings you only product calls: what customers or partners see, scope, dates, money and sends. Tickets, plans, PR bodies and the board's Your view are written product-first, with the engineering detail under an `Engineering notes` heading. The lane and the rules are in the board skill's `## Product mode` section.
+
+- On: `Product mode: on` in `~/.claude/config/board.md`, then `/output-style Product`.
+- Off: `Product mode: off` (or delete the line), then `/output-style ELI5`.
+
+Both steps go together: the style alone changes only how replies read, and the config line alone changes only the board, tickets and PRs.
 
 ## Helper scripts (`bin/`)
 
