@@ -87,6 +87,12 @@ class MemoryChecks(Tmp):
         self.assertEqual(L.memory_hits(self.mem, 350, 25000), ([], []))
 
 
+    def test_links_in_code_are_placeholders(self):
+        self.write(self.mem / "a.md", "Fill `[[Licence Number]]` here.\n```\nname: [[Placeholder]]\n```\nSee [[b]] and [[gone]].\n")
+        fails, _ = L.memory_hits(self.mem, 350, 25000)
+        self.assertEqual(sorted(f.split(": ", 1)[1] for f in fails), ["[[gone]] points at nothing", "index line points at missing missing.md"])
+
+
 class InstallChecks(Tmp):
     def test_drift_copy_link_and_local_items(self):
         self.write(self.repo / "skills/linked/SKILL.md", "x\n")
@@ -146,6 +152,14 @@ class AuditDue(Tmp):
         self.assertTrue(due)
         self.assertIn("rule files changed", why)
 
+    def test_mark_audited_clears_due_without_a_run(self):
+        L.record(self.home, "full", {"STALE": 2}, date(2026, 11, 1))
+        self.assertTrue(L.audit_due(self.home, None, L.LIMITS)[0])
+        self.assertEqual(L.mark_audited(self.home), f"Marked a full setup audit done on {date.today().isoformat()}.")
+        self.assertFalse(L.audit_due(self.home, None, L.LIMITS)[0])
+        state = json.loads((self.home / ".claude/setup-audit/state.json").read_text())
+        self.assertEqual(len(state["runs"]), 1)
+
     def test_record_reports_the_trend(self):
         self.assertEqual(L.record(self.home, "full", {"STALE": 3, "GAP": 2}, date(2026, 12, 1)), "Recorded the first full run.")
         self.assertEqual(L.record(self.home, "full", {"STALE": 1}, date(2026, 12, 30)), "Recorded. Findings 5 on 2026-12-01 -> 1 now.")
@@ -176,6 +190,11 @@ class Cli(Tmp):
         rc, out = self.main("--home", str(self.home), "--repo", str(self.root), "--summary")
         self.assertEqual(rc, 1)
         self.assertIn("repo-listing 1", out)
+
+    def test_mark_audited_mode(self):
+        rc, out = self.main("mark-audited", "--home", str(self.home))
+        self.assertEqual(rc, 0)
+        self.assertIn("Marked a full setup audit done", out)
 
     def test_summary_mode_prints_two_lines(self):
         rc, out = self.main("--home", str(self.home), "--repo", str(self.repo), "--summary")

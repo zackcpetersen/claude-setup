@@ -28,4 +28,6 @@ Look for: any place that allows a send, post, merge, production run or force pus
 
 Scope: every memory folder and its index, the layer each rule lives in, repo versus install, local-rules.md, and the bytes that load every session (the lint JSON has the numbers).
 
+For wrong-layer findings, read the map first when `~/bin/setup-map` exists: `~/bin/setup-map --local` prints which rule wins, which skill uses which, and every local item with its layer. Without it, work from the inventory.
+
 Look for: a rule held in memory that a skill now holds (make the memory a pointer); company, person, channel or ticket details in a generic file (move them to config or memory); a dated log of one-off rules instead of edited rules; an installed file that is an edited copy of a repo file (drift: upstream or restore); a local override with no line in local-rules.md (give the exact line to add); a memory index line that repeats its file instead of pointing to it; what could leave the every-session load.

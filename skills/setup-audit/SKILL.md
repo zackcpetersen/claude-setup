@@ -31,7 +31,7 @@ Audit-specific additions:
 2. **Run the lint.** `~/bin/setup-lint --json`. Its failures are findings as they stand; do not re-check them by hand.
 3. **Dispatch the lanes** in one message, in parallel, read-only, each a sub-agent on the review model the model-discipline rules name. Quick mode runs lane C only. Each prompt is short: "Read `<repo>/skills/setup-audit/lanes.md`, section Lane <X>, and follow it. Repo: <path or none>. Inventory: <the step 1 list>. Lint JSON: <path to a saved copy>." The agents read the lane text themselves; do not load it here.
 4. **Combine.** Merge the lane reports with the lint failures, drop duplicates, rank by harm (RISK and CONTRADICTION first), and cap at 15 with `N more` by kind.
-5. **Score and save.** Count findings per kind, add the session bytes from the lint, then pipe the counts as JSON to `~/bin/setup-lint record full` (or `quick`). It saves them under `~/.claude/setup-audit/` and prints the trend since the last run of that mode.
+5. **Score and save.** Count findings per kind, add the session bytes from the lint, then pipe the counts as JSON to `~/bin/setup-lint record full` (or `quick`). It saves them under `~/.claude/setup-audit/`, prints the trend since the last run of that mode; a full run (not quick) also clears `Setup audit: due`. A full audit done by hand, without this skill, is recorded with `~/bin/setup-lint mark-audited`.
 6. **Fix by tier** (below), then report.
 
 ## Local rules are allowed
