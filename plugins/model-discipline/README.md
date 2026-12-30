@@ -48,7 +48,7 @@ claude plugin install model-discipline@claude-setup
 
 ## What it does not do
 
-It cannot set your session model - that is a user-settings value no plugin can control. Put `"model": "claude-fable-5-1[1m]"` in `~/.claude/settings.json` yourself, or use `claude --model` / `/model`.
+It cannot set your session model - that is a user-settings value no plugin can control. Put `"model": "claude-fable-5-2[1m]"` in `~/.claude/settings.json` yourself, or use `claude --model` / `/model`.
 
 The guard is a backstop, not a wall. It fails open when `jq` is missing, when the transcript cannot be read, when no assistant entry appears in the last 200 lines of the transcript, and for namespaced plugin agent types. The written rule in your `CLAUDE.md` is the primary carrier; subagents never see SessionStart-injected context.
 
