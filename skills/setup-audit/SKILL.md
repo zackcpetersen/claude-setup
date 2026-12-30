@@ -22,7 +22,7 @@ Modes: `setup-audit` (full: lint plus lanes A, B and C) and `setup-audit quick` 
 The audit enforces the `## Keeping these rules clean` and `## Which rule wins` sections of the user's CLAUDE.md (from `claude-md/CLAUDE.md.template` in the setup repo). They are the one home of the layer rules, the precedence and the "before adding a rule" steps; this skill points to them and never restates them. When the user's CLAUDE.md lacks those sections, read them from the template.
 
 Audit-specific additions:
-- Skills, commands and output styles name no company, person, channel or ticket, with the one exception in the user's `## Keeping these rules clean` (What lives where). `setup-lint` checks ticket keys, chat ids and the private names listed in local-rules.md, and allows that exception.
+- Skills, commands and output styles name no company, person, channel or ticket, with the one exception in the user's `## Keeping these rules clean` (What lives where). `setup-lint` checks ticket keys, chat ids and the private names listed in local-rules.md, and allows that exception only in the voice skill the writing-voice config names.
 - `~/.claude/config/local-rules.md` (example: `config/local-rules.example.md`) declares this machine's additions and overrides, one line each: what it changes and why. It is a config file, so a declared override of a repo skill or command wins over that skill, and a rule in the user's CLAUDE.md still wins over it.
 
 ## Steps

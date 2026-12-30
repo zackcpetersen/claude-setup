@@ -149,6 +149,15 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
+- 2026-12-30: Two lines changed in `claude-md/CLAUDE.md.template`.
+  The Question gate's check (3) now names its second case (no option
+  can be marked Recommended), which the board skill used to state on
+  its own; the board now points to the gate. The "What lives where"
+  line now names its one exception: the voice skill your
+  writing-voice config names may carry its owner's name, and
+  `setup-lint` allows it. Per machine: copy the Question gate line and
+  the "What lives where" line from the template into
+  `~/.claude/CLAUDE.md`.
 - 2026-12-30: Nothing runs overnight by default now. Board wrap stops
   every wait, poll, loop and agent the session started, and the next
   day's rollover restarts the Slack poll and PR waits (the watch skill,

@@ -167,7 +167,7 @@ One line each, from the file's own description. Uses and calls come from the nam
 | `eng-stats` | Pull-request stats for the status page (feeds/stats.json) | - |
 | `pr-precheck` | Cheap local checks on a branch's changed files, before the first push | `pr-precheck.json` |
 | `query_db` | Read-only Postgres queries, credentials supplied per-repo | - |
-| `setup-lint` | Fast, model-free checks that keep a Claude Code setup clean and cohesive, on the setup repo and on ... | `local-rules.md` |
+| `setup-lint` | Fast, model-free checks that keep a Claude Code setup clean and cohesive, on the setup repo and on ... | `local-rules.md`, `writing-voice.md` |
 | `setup-map` | Generate the setup map (docs/MAP.md), a picture of how the setup fits together and which rule wins | - |
 | `status-feeds` | Refresh the status page's GitHub and Slack feed files | - |
 | `tidy` | Find leftovers and clean up only what is approved | - |
@@ -195,7 +195,7 @@ One line each, from the file's own description. Uses and calls come from the nam
 | `config/self-review.example.md` | `~/.claude/config/self-review.md` | `self-review` |
 | `config/tidy.example.md` | `~/.claude/config/tidy.md` | `board`, `meeting-capture`, `project-status`, `tidy` |
 | `config/watch.example.md` | `~/.claude/config/watch.md` | `board`, `tidy`, `watch` |
-| `config/writing-voice.example.md` | `~/.claude/config/writing-voice.md` | `review-pr`, `write-as-zack`, `babysit-pr`, `pr` |
+| `config/writing-voice.example.md` | `~/.claude/config/writing-voice.md` | `review-pr`, `write-as-zack`, `babysit-pr`, `pr`, `setup-lint` |
 | `skills/daily-auth/auth-checks.example.json` | `auth-checks.json` | `daily-auth` |
 | `skills/project-status/config.example.json` | `config.json` | `project-status` |
 | `skills/sync-repos/sync-repos.example.json` | `sync-repos.json` | `sync-repos` |
@@ -206,7 +206,7 @@ One line each, from the file's own description. Uses and calls come from the nam
 
 | Item | Bytes | Lint budget |
 |---|---|---|
-| user rules file (starter `claude-md/CLAUDE.md.template`) | 13331 | Session budget |
+| user rules file (starter `claude-md/CLAUDE.md.template`) | 13427 | Session budget |
 | active output style (largest: `output-styles/product.md`) | 4713 | Session budget |
 | largest memory index (machine only) | - | Session budget; Index budget 25000 |
 | `model-discipline` session-start text (`session-rules.md`) | 1835 | - |

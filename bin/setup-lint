@@ -178,28 +178,37 @@ def section_ref_hits(root, files):
 
 # ---------- new checks ----------
 
-VOICE_SKILL = re.compile(r"skills/write-as-([a-z]+)/")
+VOICE_HEADING = re.compile(r"^###\s+Writing voice\s+\(`([\w.-]+)` skill\)", re.M)
 
 
-def voice_skill_owner(rel):
-    """The one exception to the no-names rule: a personal voice skill, `skills/write-as-<owner>/`, may carry its
-    owner's name (a private name whose first word is <owner>). Every other name still counts there."""
-    m = VOICE_SKILL.match(rel)
+def voice_skill(home):
+    """The personal voice skill the user's writing-voice config names (its `### Writing voice (`<skill>` skill)`
+    heading), or None when no config names one. It is the one exception to the no-names rule."""
+    path = home / ".claude" / "config" / "writing-voice.md"
+    if not path.is_file():
+        return None
+    m = VOICE_HEADING.search(path.read_text(errors="replace"))
     return m.group(1) if m else None
 
 
-def private_token_hits(root, files, names=()):
-    """Ticket keys, chat ids and configured private names inside generic files (skills, commands, styles, plugins)."""
+def owner_slug(name):
+    return re.sub(r"[\s_]+", "-", name.strip().lower())
+
+
+def private_token_hits(root, files, names=(), voice=None):
+    """Ticket keys, chat ids and configured private names inside generic files (skills, commands, styles, plugins).
+    The one exception: inside the configured voice skill `write-as-<owner>`, the private name that is exactly <owner>
+    (the full name, spaces read as hyphens) is allowed. Every other name still counts there."""
     hits = []
     words = [(n, re.compile(r"\b" + re.escape(n) + r"\b")) for n in names if n]
     for rel in files:
         if not rel.startswith(("skills/", "commands/", "output-styles/", "plugins/")):
             continue
-        owner = voice_skill_owner(rel)
+        owner = voice[len("write-as-"):] if voice and voice.startswith("write-as-") and rel.startswith(f"skills/{voice}/") else None
         for i, line in lines(root, rel):
             found = [m.group(0) for m in TICKET.finditer(line) if m.group(1) not in NOT_TICKETS]
             found += CHAT_ID.findall(line)
-            found += [n for n, w in words if w.search(line) and n.split()[0].lower() != owner]
+            found += [n for n, w in words if w.search(line) and owner_slug(n) != owner]
             hits += [f"{rel}:{i}: {tok}" for tok in found]
     return hits
 
@@ -581,7 +590,7 @@ def run_checks(repo, home, repo_only=False):
         add("dashes", "fail", dash_hits(repo, [f for f in files if (repo / f).is_file()]))
         add("dead-paths", "fail", dead_path_hits(repo, instr))
         add("section-refs", "fail", section_ref_hits(repo, instr))
-        add("private-tokens", "fail", private_token_hits(repo, instr, private))
+        add("private-tokens", "fail", private_token_hits(repo, instr, private, None if repo_only else voice_skill(home)))
         add("canonical-copies", "fail", canonical_copy_hits(repo, instr))
         add("dated-log", "warn", dated_log_hits([(f, repo / f) for f in instr], limits["Dated share"]))
         add("map-current", "fail", map_current_hits(repo))
