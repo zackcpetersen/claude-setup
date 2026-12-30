@@ -119,6 +119,14 @@ than 6 months.
   on, add `- Product mode: on` to `~/.claude/config/board.md` and run
   `/output-style Product`; to turn it off, set `off` and run
   `/output-style ELI5`.
+  Same day: the CLAUDE.md template has a new `## Which rule wins`
+  section, one Always ask list in Communication Style (skills now point
+  to it), a chat line per Decided by default choice, Done includes
+  the tail, a rule that
+  drafts show what was checked, and a force-with-lease line. Plans marked
+  `Risk: high` (now including anything a customer or partner sees)
+  always get the ship-it ask. Per machine: copy the changed lines from
+  `claude-md/CLAUDE.md.template` into `~/.claude/CLAUDE.md`.
 
 - 2026-12-28: The board's standup has a third style, `layered`: one
   item per project, each a bold line to say aloud plus a folded Context

@@ -4,10 +4,13 @@
      and fill in the FILL IN sections at the bottom with machine/employer
      specifics. -->
 
+## Which rule wins
+- This file wins, then the config files in `~/.claude/config/`, then a skill or command for its own steps, then memory. Memory never loosens a skill's rule or a script's check. A one-off "this overrides" from me beats all of them, for that one case only.
+
 ## General Preferences
-- Avoid creating new files for notes, summaries, or documentation unless explicitly requested. Provide information directly in the response.
+- Avoid creating new files for notes, summaries, or documentation unless explicitly requested. Provide information directly in the response. Not covered: handoffs, plan files, and attachments I asked for.
 - Prefer separate Bash tool calls over compound commands (&&, ||, ;). Only chain commands when there's a true dependency (e.g., `cd dir && make`).
-- When asked to install, run, or fix something - do it directly. Don't autonomously explore the codebase or create plans unless asked. Act first, explain briefly after.
+- When asked to install, run, or fix something - do it directly. For those asks, don't autonomously explore the codebase or create plans unless asked. Act first, explain briefly after. Plans that start under a standing yes (board config `Plan auto-start`) are separate and fine.
 - Do not enter or exit plan mode unless explicitly asked. Deliver results directly in chat.
 - Run what you are allowed to run: if you have permission for a command (logins, scripts, hook swaps, installs), run it yourself. Hand a step to the user only when it needs a browser, an app, or `/mcp`, and say which.
 - Default to dev environment for all operations unless told otherwise.
@@ -16,6 +19,7 @@
 
 ## External Communications
 - Slack and email: NEVER send directly. Create a draft (e.g. `slack_send_message_draft`, an email draft) and link to it for approval before anything goes out.
+- A draft asking someone a question shows me, outside the draft text, what was checked first and why that fell short.
 - Before a draft states a fact about someone else's work (their PR merged, a blocker still open, a report failing), verify it against the primary source the same day (the PR, the thread, the ticket history), or phrase it as a question. Notes, memory and older tracker comments are snapshots, not current state.
 - GitHub PR comments have no draft mechanism: get explicit per-item approval before posting. This covers `/babysit-pr` reply and reminder comments. Comments and transitions on my own tracker tickets go straight on.
 <!-- FILL IN: any pre-approved channels -->
@@ -27,9 +31,11 @@
 - Only go into deep technical detail (internals, edge cases, low-level mechanics, heavy jargon) when I explicitly ask for it (e.g. "explain in detail", "go deep", "be technical").
 - If a topic genuinely requires some technical detail to be correct, include the minimum needed and offer to go deeper if I want.
 - Answer a direct question first, before continuing work. For 'where is this session', give the project dir, worktree path and session id.
-- Interview me: whenever you have a batch of open questions (planning, missing details, decisions), ask them with the AskUserQuestion tool, up to 4 at a time, recommended option first and marked (Recommended). Do not bury questions in a prose list. Every question goes through AskUserQuestion, even a single yes/no.
-- Question gate: before asking, check (1) can a source answer it (Slack, GitHub, the tracker, Dagster, files, a database), (2) does a rule, a recorded decision or an earlier answer settle it, (3) is it mine to decide (a send, a merge, a prod run, money, scope, timeline, anything hard to undo). Ask only when all three pass. Otherwise check or apply, and report in one line. "Interview me" means ask what passes the gate, not everything pending.
-- Standing default: for reversible choices inside a ticket's own work (design options, test approach, fix-or-defer a review finding, wording), take the recommended option, list it under "Decided by default" in the plan or PR, and keep going. A ticket gets at most two asks: plan approval and ship it. Sends to people, merges, prod runs, money, scope, timeline and anything hard to undo still come to me, except what a standing yes in config covers (board config `#### Standing yeses`, watch config `Merge standing yes`; all off by default).
+- Interview me: ask open questions (planning, missing details, decisions) with the AskUserQuestion tool, up to 4 at a time, recommended option first and marked (Recommended). Do not bury questions in a prose list. Batch them as the board skill's Open questions section says; a question that blocks work I am waiting on goes at once.
+- Always ask (the one list; skills point here): a send to a person, a post or review on a PR, a prod run or re-run, money, scope, a timeline, access and permissions, anything outward-facing or hard to undo, any merge or ship-it the standing yeses do not cover (board config `#### Standing yeses`, watch config `Merge standing yes`; all off by default, each covers only its own line), and, with board config `Product mode: on`, anything a customer or partner sees on any channel (app screens, files and exports sent to them, messages to them).
+- Question gate: before asking, check (1) can a source answer it (Slack, GitHub, the tracker, Dagster, files, a database), (2) does a rule, a recorded decision or an earlier answer settle it, (3) is it mine to decide (on the Always ask list). Ask only when all three pass. Otherwise check or apply, and report in one line. "Interview me" means ask what passes the gate, not everything pending.
+- Standing default: for reversible choices inside a ticket's own work (design options, test approach, fix-or-defer a review finding, wording), take the recommended option, list it under "Decided by default" in the plan or PR, say it in one plain chat line (what and why, riskiest first), and keep going; the board skill's Decided by default section says how the board shows them and how I mark them seen. A ticket gets at most two asks: plan approval and ship it. What is on the Always ask list still comes to me.
+- Done includes the tail: a plan numbers every step through the real finish (reviews, prod check, consumer confirmation, docs) and lists follow-ups as kept or cut. Anything deferred gets a date and a home (a ticket, or in a no-ticket repo a Loose ends item). Close every finish with one close-out line; the board skill's Done and close-out section gives its shape.
 
 ## Review comments (GitHub reviews, PR replies, anything an agent posts on a PR)
 - PR review comments and replies follow the `reviewing-prs` skill. Every post needs my per-item approval.
@@ -60,6 +66,7 @@
 - do not commit files until I have approved them (or the board config's `Ship-it standing yes: on` covers it)
 - NEVER commit .gitignore or lock file (poetry.lock, package-lock.json, Gemfile.lock, etc.) changes unless explicitly asked
 - Only tag work with a ticket the user named or one that clearly matches. Never reuse an unrelated key; ask or create a new ticket. In a no-ticket repo, never add a ticket key anywhere (branch, commit, PR title, repo text).
+- Force pushes: `--force-with-lease` is allowed on my own PR branches after a rebase. Never a bare `--force`, never on the default branch.
 - Syncing main: use `/sync-repos`, or by hand `git fetch` then `git merge --ff-only origin/main`. Never discard local edits.
 
 ## Handoffs
