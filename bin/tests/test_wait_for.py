@@ -213,6 +213,17 @@ class StandingMergeTests(Base):
         self.assertEqual([(t["kind"], t["text"]) for t in texts],
                          [("review", "One more thing"), ("comment", "Can you add a test?"), ("inline", "nit: typo")])
 
+    def test_inline_comments_of_the_approving_review_count_by_review_id(self):
+        # drafted before the review was submitted, so only the review id ties them to the approval
+        rows = [("rev", "User", "APPROVED", H1, "2026-12-01T10:00:00Z", "", "555")]
+        inline = ("rev\t2026-12-01T09:58:00Z\tPlease split this function\t555\n"
+                  "rev\t2026-12-01T09:00:00Z\tan older review's comment\t444\n")
+        comments = "rev\t2026-12-01T10:00:00Z\tsame second as the approval\t\n"
+        head, texts = self.look(self.run_standing(reviews=rows, inline=inline, comments=comments))
+        self.assertEqual(head, f"READY 7 {H1} approved standing=look:approver-text risk=none")
+        self.assertEqual([(t["kind"], t["text"]) for t in texts],
+                         [("inline", "Please split this function"), ("comment", "same second as the approval")])
+
     def test_unreadable_approver_comments_fail_closed(self):
         out = self.run_standing(comments=W.subprocess.CalledProcessError(1, "gh"))
         self.assertTrue(out.endswith("standing=no:unreadable"))

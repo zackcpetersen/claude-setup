@@ -56,10 +56,11 @@ If the format includes a ticket key, take it from the branch name or the user's 
 ### 2. PR Creation
 Use GitHub CLI to create pull requests:
 
-1. Read the rules first. The user's pull request rules in CLAUDE.md (any line about PR titles, descriptions or their sections) win over this command (CLAUDE.md `## Which rule wins`). Then read the repo's PR template, `.github/pull_request_template.md`, if it exists. A template's sections always stay: never add or remove one.
+1. Read the rules first. The user's pull request rules in CLAUDE.md win over this command (CLAUDE.md `## Which rule wins`). A PR rule is a line that sets the title, names the body's sections, or requires or forbids some content in the body. A style or voice line (for example "plain English in PR descriptions") is not one: it applies on top of whichever sections step 2 picks. Then read the repo's PR template, `.github/pull_request_template.md`, if it exists. A template's sections always stay: never add or remove one.
 2. Write the body. This step is the one home of which sections /pr fills.
-   - When CLAUDE.md has PR rules: write only what they allow. In a template, fill the sections they allow and leave every other section with the template's own text.
+   - When CLAUDE.md has PR rules (step 1): write only what they allow. In a template, fill the sections they allow and leave every other section with the template's own text.
    - When it has none: fill each template section (with no template, write these as sections): a summary of what changed, Why, How to test (specific commands or manual steps), Notes and caveats, and the ticket link in the `Ticket URL format` from the Issue Tracker section of CLAUDE.md (omit it when CLAUDE.md defines none, and in a no-ticket repo). Tick the checklist items that were done.
+   - When `~/.claude/config/board.md` says `Product mode: on` and CLAUDE.md has no PR rules: use the board skill's ticket shape (its `## Product mode` section): the product part fills the description and Why, and the engineering detail goes under an `Engineering notes` heading.
 3. Pick the title: the PR title rule in CLAUDE.md when there is one; otherwise the commit message format from Commit Process step 1. Create the PR:
    ```bash
    gh pr create --title "<title>" --body "<body from step 2>"
@@ -70,10 +71,7 @@ Use GitHub CLI to create pull requests:
 
 ### 3. PR Description Requirements
 Write the description in the user's voice (the skill named in the `### Writing voice` section of `~/.claude/config/writing-voice.md` or CLAUDE.md, if any): lead with what changed and why it matters, in plain words, without over-explaining. Which sections to fill: PR Creation step 2.
-- **Issue Tracking**: Link to the ticket (if provided). Omit the link in a no-ticket repo.
-- **Checklist**: Verify all items are addressed
 
-When `~/.claude/config/board.md` says `Product mode: on`, write the body in the board skill's ticket shape (its `## Product mode` section): the product part fills the description and Why, and the engineering detail goes under an `Engineering notes` heading.
 
 ### 4. Self Review + Babysit Until CI Is Green
 

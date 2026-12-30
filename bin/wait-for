@@ -259,7 +259,7 @@ def standing_check(repo, number, head, line, cfg):
         info = json.loads(run_cmd(["gh", "pr", "view", str(number), "--repo", repo, "--json", "author,labels,body"]))
         me = run_cmd(["gh", "api", "user", "--jq", ".login"]).strip()
         rows = run_cmd(["gh", "api", f"repos/{repo}/pulls/{number}/reviews", "--paginate", "--jq",
-                        ".[] | [.user.login, .user.type, .state, .commit_id, .submitted_at, .body // \"\"] | @tsv"]
+                        ".[] | [.user.login, .user.type, .state, .commit_id, .submitted_at, .body // \"\", .id] | @tsv"]
                        ).splitlines()
     except (subprocess.SubprocessError, OSError, ValueError):
         return "standing=no:unreadable"
@@ -319,25 +319,33 @@ def _untsv(text):
 
 
 def approver_texts(repo, number, approvals, rows):
-    """What each human approver wrote with or after their approval: the approving review's body, and any later
-    review, PR comment or inline comment of theirs. A list of {by, kind, at, text}; None when it cannot be read."""
-    since = {}
+    """What each human approver wrote with or after their approval: the approving review's body and its inline
+    comments, and any later review, PR comment or inline comment of theirs. Review rows are login, type, state,
+    commit, submitted_at, body, id. A list of {by, kind, at, text}; None when it cannot be read."""
+    since, review_id = {}, {}
     texts = []
     for f in approvals:  # the API lists reviews oldest first, so each approver's last approval wins
         since[f[0]] = f[4] if len(f) > 4 else ""
+        review_id[f[0]] = f[6] if len(f) > 6 else ""
     for f in approvals:
         if len(f) > 5 and f[4] == since[f[0]] and f[5].strip():
             texts.append({"by": f[0], "kind": "approval", "at": f[4], "text": _untsv(f[5])})
     for f in (r.split("\t") for r in rows):
-        if len(f) > 5 and f[0] in since and f[2] != "APPROVED" and f[4] > since[f[0]] and f[5].strip():
+        # >=: a review in the same second as the approval still counts
+        if len(f) > 5 and f[0] in since and f[2] != "APPROVED" and f[4] >= since[f[0]] and f[5].strip():
             texts.append({"by": f[0], "kind": "review", "at": f[4], "text": _untsv(f[5])})
-    jq = ".[] | [.user.login, .created_at, .body // \"\"] | @tsv"
+    # An inline comment written while drafting the approving review is created before the review's submitted_at,
+    # so it is matched by its pull_request_review_id as well as by time.
+    jq = ".[] | [.user.login, .created_at, .body // \"\", (.pull_request_review_id // \"\" | tostring)] | @tsv"
     try:
         for kind, path in (("comment", f"repos/{repo}/issues/{number}/comments"),
                            ("inline", f"repos/{repo}/pulls/{number}/comments")):
             for row in run_cmd(["gh", "api", path, "--paginate", "--jq", jq]).splitlines():
                 f = row.split("\t")
-                if len(f) == 3 and f[0] in since and f[1] > since[f[0]] and f[2].strip():
+                if len(f) < 3 or f[0] not in since or not f[2].strip():
+                    continue
+                in_approval = len(f) > 3 and f[3] and f[3] == review_id[f[0]]
+                if in_approval or f[1] >= since[f[0]]:
                     texts.append({"by": f[0], "kind": kind, "at": f[1], "text": _untsv(f[2])})
     except (subprocess.SubprocessError, OSError, ValueError):
         return None

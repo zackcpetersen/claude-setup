@@ -243,7 +243,8 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 CODE_SPAN = re.compile(r"(`+).*?\1")
 
 
-FRONT_NAME = re.compile(r"\A---\s*\n.*?^name:\s*(.+?)\s*$", re.M | re.S)
+FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*$", re.M | re.S)
+FRONT_NAME = re.compile(r"^name:[ \t]*(.+?)[ \t]*$", re.M)
 
 
 def link_key(name):
@@ -257,7 +258,8 @@ def memory_names(folder):
     keys = set()
     for f in folder.glob("*.md"):
         keys.add(link_key(f.name))
-        m = FRONT_NAME.match(f.read_text(errors="replace")[:2000])
+        front = FRONTMATTER.match(f.read_text(errors="replace")[:4000])
+        m = front and FRONT_NAME.search(front.group(1))
         if m:
             keys.add(link_key(m.group(1).strip("'\"")))
     return keys
@@ -298,10 +300,13 @@ def memory_hits(folder, line_max, index_budget):
                 continue  # a `[[...]]` in a code block is a placeholder, not a link
             for name in WIKI_LINK.findall(CODE_SPAN.sub("", line)):
                 name = name.strip()
-                key = link_key(name)
-                if key in live or (folder / name).exists():
+                # a path-style link (`archive/old`, `./name.md`) is judged by the file it names, else by its last part
+                path = next((p for p in (folder / name, folder / (name + ".md")) if p.is_file()), None)
+                in_archive = name.lstrip("./").startswith("archive/")
+                key = link_key(name.rsplit("/", 1)[-1])
+                if (path and not in_archive) or (key in live and not in_archive):
                     continue
-                if key in gone:
+                if path or key in gone:
                     archived.append(f"{f}:{i}: [[{name}]] is archived")
                 else:
                     fails.append(f"{f}:{i}: [[{name}]] points at nothing")

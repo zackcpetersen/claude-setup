@@ -104,6 +104,20 @@ class MemoryChecks(Tmp):
         self.assertEqual([f.split(": ", 1)[1] for f in fails], ["index line points at missing missing.md"])
         self.assertEqual(archived, [])
 
+    def test_name_outside_the_frontmatter_is_not_a_link_target(self):
+        self.write(self.mem / "b.md", "---\ndescription: x\n---\nname: body-name\n")
+        self.write(self.mem / "a.md", "See [[body-name]].\n")
+        fails, _, _ = L.memory_hits(self.mem, 350, 25000)
+        self.assertIn("[[body-name]] points at nothing", [f.split(": ", 1)[1] for f in fails])
+
+    def test_path_style_links(self):
+        self.write(self.mem / "archive/old.md", "x\n")
+        self.write(self.mem / "a.md", "[[./b.md]] [[archive/old]] [[archive/old.md]] [[archive/nothing]]\n")
+        fails, _, archived = L.memory_hits(self.mem, 350, 25000)
+        self.assertEqual(sorted(f.split(": ", 1)[1] for f in fails),
+                         ["[[archive/nothing]] points at nothing", "index line points at missing missing.md"])
+        self.assertEqual([a.split(": ", 1)[1] for a in archived], ["[[archive/old]] is archived", "[[archive/old.md]] is archived"])
+
     def test_archived_target_is_its_own_quieter_result(self):
         self.write(self.mem / "archive/old.md", "---\nname: old-memory\n---\nx\n")
         self.write(self.mem / "a.md", "See [[old-memory]], [[old]] and [[gone]].\n")
