@@ -205,7 +205,7 @@ One line each, from the file's own description. Uses and calls come from the nam
 
 | Item | Bytes | Lint budget |
 |---|---|---|
-| user rules file (starter `claude-md/CLAUDE.md.template`) | 13086 | Session budget |
+| user rules file (starter `claude-md/CLAUDE.md.template`) | 13282 | Session budget |
 | active output style (largest: `output-styles/product.md`) | 4641 | Session budget |
 | largest memory index (machine only) | - | Session budget; Index budget 25000 |
 | `model-discipline` session-start text (`session-rules.md`) | 1835 | - |
