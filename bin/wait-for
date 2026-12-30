@@ -245,12 +245,75 @@ def standing_check(repo, number, head, line, cfg):
     author = (info.get("author") or {}).get("login") or ""
     if not me or author != me:
         return "standing=no:not-own-pr"
-    # A bot can approve under a login without "[bot]", so judge by user.type; only an approval of this exact head counts.
-    if not any(f[1] == "User" and f[2] == "APPROVED" and f[3] == head and f[0] != author
-               for f in (r.split("\t") for r in rows) if len(f) == 4):
+    # A bot can approve under a login without "[bot]", so judge by user.type; only an approval of this exact head counts,
+    # or of an earlier head when everything since is a sync with the default branch (sync_since_approval).
+    approved = [f[3] for f in (r.split("\t") for r in rows)
+                if len(f) == 4 and f[1] == "User" and f[2] == "APPROVED" and f[0] != author]
+    if not approved:
         return "standing=no:no-human-approval-on-head"
+    synced = head not in approved
+    if synced:
+        failed = sync_since_approval(repo, number, approved[-1], head)
+        if failed:
+            return f"standing=no:{failed}"
     labels = [lab.get("name", "") for lab in info.get("labels") or []]
-    return f"standing=ok risk={risk_level(labels, info.get('body'), cfg['risk_labels'], cfg['risk_lines'], cfg['safe_labels'], cfg['safe_lines'])}"
+    risk = risk_level(labels, info.get("body"), cfg["risk_labels"], cfg["risk_lines"], cfg["safe_labels"], cfg["safe_lines"])
+    if synced:
+        return "standing=no:risk-high-after-approval" if risk == "high" else f"standing=ok risk={risk} synced-after-approval"
+    return f"standing=ok risk={risk}"
+
+
+def _compare(repo, base, head):
+    """Commits reachable from head and not from the merge base, read in full or not at all."""
+    data = json.loads(run_cmd(["gh", "api", f"repos/{repo}/compare/{base}...{head}"]))
+    commits = data["commits"]
+    if data["total_commits"] != len(commits):
+        raise ValueError("compare is paged")  # a partial list could hide a commit: fail closed
+    return data["status"], commits
+
+
+def _own_changes(repo, base, sha):
+    """The PR's own diff against the default branch, kept to file headers and changed lines, so line numbers and
+    context that moved with the default branch do not count as a change. Known gap: changed lines that only swap
+    places inside one file compare equal."""
+    diff = run_cmd(["gh", "api", f"repos/{repo}/compare/{base}...{sha}", "-H", "Accept: application/vnd.github.diff"])
+    keep = ("diff --git ", "new file", "deleted file", "rename ", "old mode", "new mode", "Binary files")
+    out, block = [], []
+    for ln in diff.splitlines() + ["diff --git end"]:
+        if ln.startswith("diff --git ") and block:
+            binary = any(b.startswith("Binary files") for b in block)
+            # a binary change shows no lines, so its blob ids are the only way to see it moved
+            out += [b for b in block if b.startswith(keep) or (binary and b.startswith("index "))
+                    or (b[:1] in ("+", "-") and not b.startswith(("+++ ", "--- ")))]
+            block = []
+        block.append(ln)
+    return out
+
+
+def sync_since_approval(repo, number, approved, head):
+    """None when every commit after the approved head only brings in the default branch and the PR's own diff is the
+    same; otherwise the sub-check that failed. Any error or doubt fails closed."""
+    try:
+        base = run_cmd(["gh", "pr", "view", str(number), "--repo", repo, "--json", "baseRefName",
+                        "--jq", ".baseRefName"]).strip()
+        if not base:
+            return "sync-check-unreadable"
+        status, after = _compare(repo, approved, head)
+        if status != "ahead" or not after:
+            return "approved-head-not-in-branch"
+        own = {c["sha"] for c in _compare(repo, base, head)[1]}  # on the branch and not on the default branch
+        for c in after:
+            if c["sha"] not in own:
+                continue  # a default-branch commit that the sync brought in
+            parents = [p["sha"] for p in c.get("parents") or []]
+            # a sync is a merge whose first parent is the branch and whose other parents are on the default branch
+            if len(parents) < 2 or any(p in own for p in parents[1:]):
+                return "non-sync-commit-after-approval"
+        if _own_changes(repo, base, approved) != _own_changes(repo, base, head):
+            return "diff-changed-after-approval"
+    except Exception:  # noqa: BLE001 - this check guards a merge, so every failure means no
+        return "sync-check-unreadable"
+    return None
 
 
 def _split_list(text):
