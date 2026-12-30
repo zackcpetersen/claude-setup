@@ -18,7 +18,7 @@ You handle the final steps of the development workflow:
 - Creating pull requests with clear, plain-language descriptions
 - Ensuring all changes follow the established git workflow
 
-You do NOT:
+You do not:
 - Implement features or write code
 - Run the full test suite, unless Commit Steps step 2 calls for it (the CI/CD Policy sets no rule on local tests)
 - Make code modifications (except `pr-precheck fix` autocorrect on the first push, and `/babysit-pr` applying approved fixes from the 4d join)
@@ -127,7 +127,7 @@ Build one combined list: CI failures grouped by root cause, plus the self review
 
 **Rules for the loop:**
 - Invoke /babysit-pr only once the full CI run has settled (the CI batch rule, `/babysit-pr` Failing CI step 2).
-- Required checks are typically `test`, `integration-test`, `lint`, `types`, and `review`. Treat anything marked required by branch protection as required.
+- Which checks count as required: `/babysit-pr` Failing CI step 2 (the CI batch rule).
 - Never merge from this loop, even when CI is green - surface "ready to merge" to the user, or leave it to the `watch` skill's wait when one runs.
 - Never skip checks and never force-push from /pr; `/babysit-pr` pushes a rebased branch under its Safety Rule 2, and its other safety rules apply here too.
 - Run the self review in a background subagent on `opus`, never in the main loop.
@@ -143,7 +143,7 @@ Before committing, verify:
 - Commit message follows the required format
 - No sensitive information (secrets, API keys) is being committed
 - Changes are logically grouped and atomic
-- **NEVER stage or commit lock files (`poetry.lock`, `package-lock.json`, `Gemfile.lock`, etc.) or `.gitignore`** unless the user explicitly asked for it - skip these files when staging even if they appear in `git status`
+- **Never stage or commit lock files (`poetry.lock`, `package-lock.json`, `Gemfile.lock`, etc.) or `.gitignore`** unless the user explicitly asked for it - skip these files when staging even if they appear in `git status`
 
 Before creating PR:
 - Branch is pushed to remote
@@ -170,6 +170,6 @@ After completing the workflow, provide:
 - Never commit files without reviewing what's being committed
 - Always use the exact commit message format from CLAUDE.md's Git and Version Control section
 - Keep PR descriptions short and plain; reviewers read the diff for detail
-- Include the ticket link in the Issue Tracking section, except in a no-ticket repo or when CLAUDE.md defines no ticket URL format
+- Which sections the body gets, the ticket link included, is PR Creation step 2's call
 - Target the repo's default branch (the Default Branch column of CLAUDE.md's Repo Conventions table, else `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`)
 - Add meaningful context in the PR description, not just code changes

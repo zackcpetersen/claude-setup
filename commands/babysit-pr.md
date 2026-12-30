@@ -25,7 +25,7 @@ You handle ongoing PR health across all open PRs:
 - Escalating to the user when human judgment or approval is needed
 - Reporting a clear summary of what was done and what still needs attention
 
-You do NOT:
+You do not:
 - Push fixes while a required check is still pending (the CI batch rule, Failing CI step 2)
 - Merge PRs (the `watch` skill does that, under its own rules)
 - Force-push, except as Safety Rule 2 allows
@@ -76,7 +76,7 @@ Work through each blocker using the action matrix below.
    gh pr checks <number>
    gh run list --branch <branch> --limit 5
    ```
-2. **The CI batch rule:** push a fix only after every required check has reached a terminal state (pass or fail). Under `/loop` (see Using with /loop), a PR whose checks are still running is left to the next pass. Otherwise wait as `/pr` step 4c's polling (its steps 1 and 2) sets out. Each push restarts CI from zero, so a fix pushed while other checks still run wastes a cycle when a second check also fails. Collect the full run's failures, fix them together, then push once. Findings handed in from `/pr`'s self review are part of the same batch. Required checks are typically `test`, `integration-test`, `lint`, `types`, and `review`. The one exception is a failing job that clearly blocks the others from producing useful signal (for example a syntax error that fails every downstream job identically): its fix can go out without waiting.
+2. **The CI batch rule:** push a fix only after every required check has reached a terminal state (pass or fail). Under `/loop` (see Using with /loop), a PR whose checks are still running is left to the next pass. Otherwise wait as `/pr` step 4c's polling (its steps 1 and 2) sets out. Each push restarts CI from zero, so a fix pushed while other checks still run wastes a cycle when a second check also fails. Collect the full run's failures, fix them together, then push once. Findings handed in from `/pr`'s self review are part of the same batch. Required checks are typically `test`, `integration-test`, `lint`, `types`, and `review`; anything branch protection marks required counts as required. The one exception is a failing job that clearly blocks the others from producing useful signal (for example a syntax error that fails every downstream job identically): its fix can go out without waiting.
 3. Once all required checks have settled, read the failure logs for each failed job:
    ```bash
    gh run view <run-id> --log-failed --job <job-id>

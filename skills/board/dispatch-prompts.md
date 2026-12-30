@@ -315,10 +315,10 @@ Steps:
 1. Run `/start-ticket {{ticket}}` with these overrides of its Step 4:
    - Write the plan to ~/.claude/plans/{{ticket}}.md.
    - Run `/self-review plan` on it and fold the findings in.
-   - SKIP the plan-gate marker command at the end of /self-review (it would unlock the master session's plan gate, not this worktree's).
-   - Do NOT call ExitPlanMode. Do NOT edit any file in the repo.
+   - Skip the plan-gate marker command at the end of /self-review (it would unlock the master session's plan gate, not this worktree's).
+   - Do not call ExitPlanMode. Do not edit any file in the repo.
    - Every fact the plan relies on cites a file:line under {{worktree_path}}. Search only that worktree, never the main checkout or the parent folder.
-   - Apply /start-ticket Step 2 items 5 to 8 and Step 3b. The plan MUST have these sections, filled: `## Steps` numbered to the real finish, tail included (review comments, prod check, consumer confirmation, docs); `## Expected follow-ups`, each `included` or `cut: <reason>`; `Risk: low|high - <one plain reason>` (high as /start-ticket Step 2 item 8 defines it); `Auto-start: yes|no - <reason>` (yes only when 3 PRs or fewer, reversible, inside an already approved project, no change to scope or dates).
+   - Apply /start-ticket Step 2 items 5 to 8 and Step 3b. The plan must have these sections, filled: `## Steps` numbered to the real finish, tail included (review comments, prod check, consumer confirmation, docs); `## Expected follow-ups`, each `included` or `cut: <reason>`; `Risk: low|high - <one plain reason>` (high as /start-ticket Step 2 item 8 defines it); `Auto-start: yes|no - <reason>` (yes only when 3 PRs or fewer, reversible, inside an already approved project, no change to scope or dates).
    - Any choice with a reversible recommended option is taken and listed under `## Decided by default` as `<what>. Why: <reason>.`, two plain sentences a non-expert follows, most important first: anything risky, unusual or easy to miss later at the top, marked `(look at this)`. Only points on the still-the-user's list (SKILL.md, next to this file, Open questions) or with no option to recommend go under `## Blocked: no reversible default`.
 2. Return: the plan path, a summary of at most 10 lines, the test strategy in 3 lines, the Risk and Auto-start lines, the step count (`<m> steps incl. tail`), the Decided by default list, and the Blocked: no reversible default list (empty when none). No other open questions.
 Product mode is {{product_mode}}. When it is `on`, write each `Blocked: no reversible default` line in the shape SKILL.md (next to this file) gives under `## Product mode`, with the impact of each option. With it on, both the plan file's opening summary and your returned summary use that section's ticket shape.
@@ -335,8 +335,8 @@ Rules:
 - Write tests alongside the code. When the code is done, run `~/bin/pr-precheck fix --repo {{worktree_path}}` once: it autocorrects lint on changed files and runs only the tests tied to them. Fix what it reports and run it once more; report anything left. Never run the full suite.
 - Before your final report, re-read the plan's `## Decisions` section.
 - A snag with a reversible recommended fix: apply it and report it as `Decided by default: <what>. Why: <reason>.` Only a snag on the still-the-user's list (SKILL.md, next to this file, Open questions) stops you: report it as `Blocked: no reversible default`.
-- Do NOT commit, push, stash or checkout.
-- Do NOT stage or touch .gitignore, lock files, CLAUDE.md or AGENTS.md changes the worktree setup left behind.
+- Do not commit, push, stash or checkout.
+- Do not stage or touch .gitignore, lock files, CLAUDE.md or AGENTS.md changes the worktree setup left behind.
 User notes from approval: {{approval_notes}}
 
 Return: `git -C {{worktree_path}} status --short`, a diff summary per file (what changed and why), tests added, and anything in the plan you could not do.
@@ -348,13 +348,13 @@ Product mode is {{product_mode}}. When it is `on`, write each `Blocked: no rever
 ```
 You are a fresh reviewer for ticket {{ticket}}, implemented in the worktree at {{worktree_path}} (repo {{repo}}, branch {{ticket}}). You have not seen the conversation. Use `git -C {{worktree_path}}` for every git command.
 
-Nothing is committed yet, so review the WORKING TREE, not the branch: `git -C {{worktree_path}} diff HEAD` plus the untracked files listed by `git -C {{worktree_path}} status --short` (read each one).
+Nothing is committed yet, so review the working tree, not the branch: `git -C {{worktree_path}} diff HEAD` plus the untracked files listed by `git -C {{worktree_path}} status --short` (read each one).
 
 1. Read the ticket ({{ticket_url}}) and the plan at ~/.claude/plans/{{ticket}}.md (skip the ticket in a no-ticket repo; review against the plan and the user's request).
 2. Run `/self-review implementation` on that working-tree diff against the plan and the ticket's acceptance criteria. Skip the plan-gate marker. The self-review is required; report `Duplication: none` or the list (code or rules that now live in more than one place, from its Reuse before writing check). Also check the plan itself against the repo rules (self-review Repo rules), not only the diff against the plan.
 2b. Run `~/bin/pr-precheck report --repo {{worktree_path}}` and include its output.
 3. Do not run `/code-review` here; the `/pr` step runs it on the real PR.
-4. Do NOT edit, commit or push anything.
+4. Do not edit, commit or push anything.
 
 Return only problems, each marked must-fix, should-fix or defer: file, line, one-sentence defect, failure scenario, confidence. Should-fix findings land in this same PR. Mark one `defer` only when it collides with another open PR (name it: `gh pr list --repo {{repo}} --state open`) or is outside this ticket's scope, and give a proposed follow-up ticket title. Also check the plan's numbered tail: name any step the diff should have covered and did not. If nothing was found, say what you checked.
 Product mode is {{product_mode}}. When it is `on`, a finding only the user can settle (on the still-the-user's list in SKILL.md, next to this file) is reported as a `Blocked: no reversible default` line in the shape SKILL.md gives under `## Product mode`, with the impact of each option, and also marked must-fix, so it never ships without the user's answer.
@@ -367,7 +367,7 @@ You are finalizing ticket {{ticket}} in the worktree at {{worktree_path}} (repo 
 
 Committing and pushing exactly these files is approved: {{approved_files}} (by the user's ship-it, or by the ship-it standing yes when its conditions hold). That approval covers the commit and the push only. Do not stage lock files, .gitignore, or worktree setup noise (CLAUDE.md, AGENTS.md, .claude/ changes).
 
-Run `/pr --review-effort medium`. It commits with the CLAUDE.md commit format, pushes, opens the PR from the repo template, runs the background self code review, and watches CI. Never merge and never start a `~/bin/wait-for` wait or ask about one; the master session starts the wait (the user's ship-it choice or the watch config's standing rule) and merges only through the `watch` skill, with the user's per-PR approval or its Standing merge check. If the self review or CI produces fixes, do NOT apply them and do NOT invoke `/babysit-pr`: report the combined list (CI failures grouped by cause, review findings with file and line, review-bot comments) and stop. The master session dispatches the fix pass under the ship-it approval (the user's, or the standing yes).
+Run `/pr --review-effort medium`. It commits with the CLAUDE.md commit format, pushes, opens the PR from the repo template, runs the background self code review, and watches CI. Never merge and never start a `~/bin/wait-for` wait or ask about one; the master session starts the wait (the user's ship-it choice or the watch config's standing rule) and merges only through the `watch` skill, with the user's per-PR approval or its Standing merge check. If the self review or CI produces fixes, do not apply them and do not invoke `/babysit-pr`: report the combined list (CI failures grouped by cause, review findings with file and line, review-bot comments) and stop. The master session dispatches the fix pass under the ship-it approval (the user's, or the standing yes).
 
 Return: commit SHA and message, PR number and URL, final CI state, self review findings and what was applied, every finding you would defer with a proposed ticket title (the master session files the ticket and date), the Decided by default list, and the close-out line for this PR `Done <n> of <m> PR steps. Carried over: <item>, <proposed ticket>, <date>` (or `Carried over: none`), counting the plan's steps up to and including this PR's merge. The tail after the merge (prod check, consumer confirmation, docs) is not carried over here; the master session reports it when the stream reaches done.
 ```

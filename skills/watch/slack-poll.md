@@ -76,7 +76,7 @@ For each kept message, fill one event:
 - permalink: the permalink URL.
 - hint: one word. "ack" for thanks, ok, sign-offs or emoji-like replies with no request; "bot" for a post by a bot or app; "fyi" for news or information with no question or request for the user; "ask" for a question or request the user may need to act on. When unsure, use "ask".
 
-Answer with ONLY one JSON object and nothing else, no prose and no code fence:
+Answer with one JSON object and nothing else, no prose and no code fence:
 {"events":[{"channel_id":"","channel_name":"","ts":"","thread_ts":null,"author":"","author_id":"","kind":"","text":"","permalink":"","hint":""}],"user_active_mpims":[],"user_first_name":""}
 With nothing found, answer exactly: {"events":[],"user_active_mpims":[],"user_first_name":""}
 ```
