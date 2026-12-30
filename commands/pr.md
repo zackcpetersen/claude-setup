@@ -26,7 +26,7 @@ You do NOT:
 ## Commit Process
 
 ### 1. Commit Message Format
-Use the commit message format defined in the `## Git and Version Control` section of CLAUDE.md (the `Commit message format:` line). If CLAUDE.md defines none, use `type: description`. If the repo is on the `No-ticket repos` line, skip the ticket key entirely and match the repo's own commit style from `git log --oneline -20` (for example `type(scope): description`). The PR title follows the same style.
+Use the commit message format defined in the `## Git and Version Control` section of CLAUDE.md (the `Commit message format:` line). If CLAUDE.md defines none, use `type: description`. If the repo is on the `No-ticket repos` line, skip the ticket key entirely and match the repo's own commit style from `git log --oneline -20` (for example `type(scope): description`). The PR title has its own rule (PR Creation step 3).
 
 Whatever the format, `type` is one of:
 - `feat`: New features
@@ -56,32 +56,22 @@ If the format includes a ticket key, take it from the branch name or the user's 
 ### 2. PR Creation
 Use GitHub CLI to create pull requests:
 
-1. Read the PR template from `.github/pull_request_template.md` - if it exists
-2. Fill in each section with appropriate content based on the changes:
-   - Replace the description comment with a summary of what was changed
-   - Fill in the "Why" section with the reasoning for the changes
-   - Fill in "How to test" with specific test commands or manual testing steps
-   - Add any relevant notes and caveats
-   - Include the ticket link using the `Ticket URL format` from the Issue Tracker section of CLAUDE.md. If CLAUDE.md defines none, omit the link. Omit the link in a no-ticket repo.
-   - Check off applicable items in the checklist based on what was completed
-3. Create the PR using:
+1. Read the rules first. The user's pull request rules in CLAUDE.md win over this command (CLAUDE.md `## Which rule wins`). A PR rule is a line that sets the title, names the body's sections, or requires or forbids some content in the body. A style or voice line (for example "plain English in PR descriptions") is not one: it applies on top of whichever sections step 2 picks. Then read the repo's PR template, `.github/pull_request_template.md`, if it exists. A template's sections always stay: never add or remove one.
+2. Write the body. This step is the one home of which sections /pr fills.
+   - When CLAUDE.md has PR rules (step 1): write only what they allow. In a template, fill the sections they allow and leave every other section with the template's own text.
+   - When it has none: fill each template section (with no template, write these as sections): a summary of what changed, Why, How to test (specific commands or manual steps), Notes and caveats, and the ticket link in the `Ticket URL format` from the Issue Tracker section of CLAUDE.md (omit it when CLAUDE.md defines none, and in a no-ticket repo). Tick the checklist items that were done.
+   - When `~/.claude/config/board.md` says `Product mode: on` and CLAUDE.md has no PR rules: use the board skill's ticket shape (its `## Product mode` section): the product part fills the description and Why, and the engineering detail goes under an `Engineering notes` heading.
+3. Pick the title: the PR title rule in CLAUDE.md when there is one; otherwise the commit message format from Commit Process step 1. Create the PR:
    ```bash
-   gh pr create --title "<same format as the commit message>" --body "[filled template content]"
+   gh pr create --title "<title>" --body "<body from step 2>"
    ```
 4. Skip this step when `/pr` runs as a dispatched agent: the main session sets the wait in the ship-it ask (board `start` step 7). Otherwise, if `~/bin/wait-for` exists and the watch config says `Merge standing yes: on`, start `~/bin/wait-for pr <owner/repo> <n> --sha <full head sha> --standing` in the background without asking and say so in one line (the watch skill's Standing merge check decides at READY). Otherwise, if `~/bin/wait-for` exists, ask the user one line right after the PR opens: "Watch #<n>? (a) merge when green and approved (b) just tell me (c) no", and log the answer with `~/bin/ask-log add --category watch` (board skill, Open questions). On (a) or (b), start `~/bin/wait-for pr <owner/repo> <n>` in the background (Bash `run_in_background`), adding `--sha <full head sha>` on (a), and follow the `watch` skill for its events. When the user asked for a prod verification, note it so the main session starts `~/bin/wait-for deploy <owner/repo> <merge sha>` after the merge (the session's own merge on `READY`, or a `MERGED` event). `/pr` itself never merges; merges happen only through the `watch` skill, with the user's per-PR approval or its Standing merge check.
 
-**Note:** Always use the current template structure from `.github/pull_request_template.md` as the source of truth.
+**Note:** The current template's structure is the source of truth for which sections exist; step 2 says which of them /pr fills.
 
 ### 3. PR Description Requirements
-Write the description in the user's voice (the skill named in the `### Writing voice` section of `~/.claude/config/writing-voice.md` or CLAUDE.md, if any): lead with what changed and why it matters, in plain words, without over-explaining. Fill out the template with:
-- **Brief description**: 1-2 sentence summary of changes
-- **Why**: Business justification/problem being solved
-- **How to test**: Specific commands or manual testing steps
-- **Notes & Caveats**: Important context, breaking changes, or considerations
-- **Issue Tracking**: Link to the ticket (if provided). Omit the link in a no-ticket repo.
-- **Checklist**: Verify all items are addressed
+Write the description in the user's voice (the skill named in the `### Writing voice` section of `~/.claude/config/writing-voice.md` or CLAUDE.md, if any): lead with what changed and why it matters, in plain words, without over-explaining. Which sections to fill: PR Creation step 2.
 
-When `~/.claude/config/board.md` says `Product mode: on`, write the body in the board skill's ticket shape (its `## Product mode` section): the product part fills the description and Why, and the engineering detail goes under an `Engineering notes` heading.
 
 ### 4. Self Review + Babysit Until CI Is Green
 
@@ -147,7 +137,7 @@ Build one combined list: CI failures grouped by root cause, plus the self review
 ## Quality Checks
 
 Before committing, verify:
-- Approval on files you wish to commit: the user's, or the ship-it standing yes (board config `Ship-it standing yes: on`, a fresh review with no must-fix, tests passing)
+- Approval on files you wish to commit: the user's, or the ship-it standing yes when its conditions hold (board config `Ship-it standing yes`; that line's comment is the rule)
 - `pr-precheck fix` ran clean on this tree (first push), and, when the CI/CD Policy sets no rule on running tests locally, the repo's Test Command and Lint Command passed
 - All files intended for commit are staged
 - Commit message follows the required format
@@ -157,9 +147,8 @@ Before committing, verify:
 
 Before creating PR:
 - Branch is pushed to remote
-- PR title matches commit message format
-- PR description follows the template
-- All template sections are meaningfully filled out
+- PR title follows PR Creation step 3
+- PR body follows PR Creation step 2: every section it fills is meaningfully filled out
 - `~/bin/pr-precheck report` has run; when it says OVER, the PR notes give the size and why it is not split.
 - Every factual claim in the description and in changed docs (required fields, error cases, rollback steps, environments) is checked against the code.
 - Risk is the highest risk of any part of the change.

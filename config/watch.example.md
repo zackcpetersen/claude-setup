@@ -4,6 +4,7 @@
 <!-- FILL IN: values for the watch skill and ~/bin/wait-for. Delete this section if you do not use it. Your Slack user id comes from ~/.claude/config/board.md; do not repeat it here. -->
 - Time zone: <America/Denver> <!-- IANA name -->
 - Business hours: 08:00-18:00 <!-- Monday to Friday -->
+- Overnight: off <!-- off or on; a missing line means off. What each one stops at wrap and restarts at rollover: the watch skill's Overnight section -->
 - Connectors: slack mcp__plugin_slack_slack__ <!-- Slack tool name prefix; the Slack poll loads only this plugin's server, which keeps each poll under a cent -->
 - Slack poll: <on|off> <!-- on means board rollover starts `~/bin/wait-for slack` in the background; this line is the standing yes -->
 - Slack poll every: 5m

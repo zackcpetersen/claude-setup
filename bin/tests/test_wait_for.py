@@ -117,7 +117,7 @@ class StandingMergeTests(Base):
             '- Connectors: slack mcp__slack__\n- Merge standing yes: on <!-- note -->\n- Risk signal: label risky, label risk: medium, safe label risk: low, template "Risk: High", safe template "Risk: Low"'))
 
     def run_standing(self, v=None, author="me", me="me", reviews=None, labels=(), body="", checks=None, raw_reviews=None,
-                     threads=(), total=None, raw_threads=None):
+                     threads=(), total=None, raw_threads=None, comments="", inline=""):
         reviews = [("rev", "User", "APPROVED", H1)] if reviews is None else reviews
         nodes = [{"isResolved": r} for r in threads]
         gql = {"data": {"repository": {"pullRequest": {"reviewThreads": {
@@ -126,6 +126,8 @@ class StandingMergeTests(Base):
             "api graphql": raw_threads if raw_threads is not None else gql,
             "author,labels,body": {"author": {"login": author}, "labels": [{"name": n} for n in labels], "body": body},
             "api user": me + "\n",
+            "issues/7/comments": comments,
+            "pulls/7/comments": inline,
             "/reviews": raw_reviews if raw_reviews is not None else "\n".join("\t".join(r) for r in reviews) + "\n",
             "pr view": v or view(),
         }
@@ -183,6 +185,48 @@ class StandingMergeTests(Base):
 
     def test_unresolved_review_thread_blocks(self):
         self.assertTrue(self.run_standing(threads=[True, False]).endswith("standing=no:unresolved-threads"))
+
+    def test_approval_with_empty_body_passes_as_before(self):
+        rows = [("rev", "User", "APPROVED", H1, "2026-12-01T10:00:00Z", "")]
+        self.assertEqual(self.run_standing(reviews=rows), f"READY 7 {H1} approved standing=ok risk=none")
+
+    def look(self, out):
+        head, _, data = out.partition(" texts=")
+        return head, json.loads(data)
+
+    def test_approval_body_is_reported_for_the_session_to_read(self):
+        rows = [("rev", "User", "APPROVED", H1, "2026-12-01T10:00:00Z", "Looks good,\\nbut rename the flag?")]
+        head, texts = self.look(self.run_standing(reviews=rows, body="Risk: Low"))
+        self.assertEqual(head, f"READY 7 {H1} approved standing=look:approver-text risk=low")
+        self.assertEqual(texts, [{"by": "rev", "kind": "approval", "at": "2026-12-01T10:00:00Z",
+                                  "text": "Looks good,\nbut rename the flag?"}])
+
+    def test_approver_comments_after_the_approval_are_reported(self):
+        rows = [("rev", "User", "APPROVED", H1, "2026-12-01T10:00:00Z", ""),
+                ("rev", "User", "COMMENTED", H1, "2026-12-01T11:00:00Z", "One more thing")]
+        comments = ("rev\t2026-12-01T09:00:00Z\tbefore the approval\n"
+                    "other\t2026-12-01T12:00:00Z\tnot the approver\n"
+                    "rev\t2026-12-01T12:00:00Z\tCan you add a test?\n")
+        inline = "rev\t2026-12-01T13:00:00Z\tnit: typo\n"
+        head, texts = self.look(self.run_standing(reviews=rows, comments=comments, inline=inline))
+        self.assertEqual(head, f"READY 7 {H1} approved standing=look:approver-text risk=none")
+        self.assertEqual([(t["kind"], t["text"]) for t in texts],
+                         [("review", "One more thing"), ("comment", "Can you add a test?"), ("inline", "nit: typo")])
+
+    def test_inline_comments_of_the_approving_review_count_by_review_id(self):
+        # drafted before the review was submitted, so only the review id ties them to the approval
+        rows = [("rev", "User", "APPROVED", H1, "2026-12-01T10:00:00Z", "", "555")]
+        inline = ("rev\t2026-12-01T09:58:00Z\tPlease split this function\t555\n"
+                  "rev\t2026-12-01T09:00:00Z\tan older review's comment\t444\n")
+        comments = "rev\t2026-12-01T10:00:00Z\tsame second as the approval\t\n"
+        head, texts = self.look(self.run_standing(reviews=rows, inline=inline, comments=comments))
+        self.assertEqual(head, f"READY 7 {H1} approved standing=look:approver-text risk=none")
+        self.assertEqual([(t["kind"], t["text"]) for t in texts],
+                         [("inline", "Please split this function"), ("comment", "same second as the approval")])
+
+    def test_unreadable_approver_comments_fail_closed(self):
+        out = self.run_standing(comments=W.subprocess.CalledProcessError(1, "gh"))
+        self.assertTrue(out.endswith("standing=no:unreadable"))
 
     def test_resolved_review_threads_pass(self):
         self.assertEqual(self.run_standing(threads=[True, True]), f"READY 7 {H1} approved standing=ok risk=none")
@@ -246,6 +290,7 @@ class SyncAfterApprovalTests(Base):
             "baseRefName": "main\n",
             "author,labels,body": {"author": {"login": "me"}, "labels": [{"name": n} for n in labels], "body": ""},
             "api user": "me\n",
+            "/comments": "",
             "/reviews": f"rev\tUser\tAPPROVED\t{H1}\n" + extra_reviews,
             "pr view": view(headRefOid=H2),
         }

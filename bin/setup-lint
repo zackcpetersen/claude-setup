@@ -39,6 +39,8 @@ CANONICAL = {
     "### Standing merge check": "skills/watch/SKILL.md",
     "Always ask (the one list": "claude-md/CLAUDE.md.template",
     "## Which rule wins": "claude-md/CLAUDE.md.template",
+    "### Overnight": "skills/watch/SKILL.md",
+    "Ship-it standing yes:": "config/board.example.md",
 }
 # Ticket keys look like ABC-123; these prefixes are standards or the made-up keys examples use, not tickets.
 TICKET = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-\d{2,}\b")
@@ -241,12 +243,35 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 CODE_SPAN = re.compile(r"(`+).*?\1")
 
 
+FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*$", re.M | re.S)
+FRONT_NAME = re.compile(r"^name:[ \t]*(.+?)[ \t]*$", re.M)
+
+
+def link_key(name):
+    """How a `[[link]]` is matched: case, a trailing .md, and `-` versus `_` do not count."""
+    name = name.strip().lower()
+    return (name[:-3] if name.endswith(".md") else name).replace("_", "-")
+
+
+def memory_names(folder):
+    """Every name a `[[link]]` may use for the memories in one folder: file names and frontmatter `name:` values."""
+    keys = set()
+    for f in folder.glob("*.md"):
+        keys.add(link_key(f.name))
+        front = FRONTMATTER.match(f.read_text(errors="replace")[:4000])
+        m = front and FRONT_NAME.search(front.group(1))
+        if m:
+            keys.add(link_key(m.group(1).strip("'\"")))
+    return keys
+
+
 def memory_hits(folder, line_max, index_budget):
-    """(fails, warns) for one memory folder: index lines to missing files, unindexed files, dead [[links]], sizes."""
-    fails, warns = [], []
+    """(fails, warns, archived) for one memory folder: index lines to missing files, unindexed files, dead [[links]],
+    sizes, and [[links]] whose memory now sits in archive/ (quieter than a dead link: the target still exists)."""
+    fails, warns, archived = [], [], []
     index = folder / "MEMORY.md"
     if not index.is_file():
-        return fails, warns
+        return fails, warns, archived
     text = index.read_text(errors="replace")
     linked = set()
     for i, line in enumerate(text.splitlines(), 1):
@@ -259,6 +284,8 @@ def memory_hits(folder, line_max, index_budget):
     size = len(text.encode())
     if size > index_budget:
         warns.append(f"{index}: {size} bytes (budget {index_budget})")
+    live = memory_names(folder)
+    gone = memory_names(folder / "archive") if (folder / "archive").is_dir() else set()
     for f in sorted(folder.glob("*.md")):
         if f.name == "MEMORY.md":
             continue
@@ -273,9 +300,17 @@ def memory_hits(folder, line_max, index_budget):
                 continue  # a `[[...]]` in a code block is a placeholder, not a link
             for name in WIKI_LINK.findall(CODE_SPAN.sub("", line)):
                 name = name.strip()
-                if not ((folder / name).exists() or (folder / (name + ".md")).exists()):
+                # a path-style link (`archive/old`, `./name.md`) is judged by the file it names, else by its last part
+                path = next((p for p in (folder / name, folder / (name + ".md")) if p.is_file()), None)
+                in_archive = name.lstrip("./").startswith("archive/")
+                key = link_key(name.rsplit("/", 1)[-1])
+                if (path and not in_archive) or (key in live and not in_archive):
+                    continue
+                if path or key in gone:
+                    archived.append(f"{f}:{i}: [[{name}]] is archived")
+                else:
                     fails.append(f"{f}:{i}: [[{name}]] points at nothing")
-    return fails, warns
+    return fails, warns, archived
 
 
 def memory_folders(home):
@@ -542,13 +577,15 @@ def run_checks(repo, home, repo_only=False):
     out = {"checks": results}
     if repo_only:
         return out
-    mem_fail, mem_warn = [], []
+    mem_fail, mem_warn, mem_archived = [], [], []
     for folder in memory_folders(home):
-        f, w = memory_hits(folder, limits["Index line max"], limits["Index budget"])
+        f, w, a = memory_hits(folder, limits["Index line max"], limits["Index budget"])
         mem_fail += f
         mem_warn += w
+        mem_archived += a
     add("memory", "fail", mem_fail)
     add("memory-size", "warn", mem_warn)
+    add("memory-archived", "warn", mem_archived)
     drift, items = install_item_hits(home, repo, declared)
     add("drift", "fail", drift)
     add("local-items", "warn", items)

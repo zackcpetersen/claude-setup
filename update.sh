@@ -93,7 +93,7 @@ if grep -q '"advisorModel"' "$HOME/.claude/settings.json" 2>/dev/null; then
   echo
 fi
 
-baks="$(find "$HOME/.claude/commands" "$HOME/.claude/skills" "$HOME/.claude/output-styles" "$HOME/bin" -maxdepth 1 -name '*.bak' 2>/dev/null || true)"
+baks="$(find "$HOME/.claude/commands" "$HOME/.claude/skills" "$HOME/.claude/output-styles" "$HOME/bin" -maxdepth 1 \( -name '*.bak' -o -name '*.bak.*' \) 2>/dev/null || true)"
 if [[ -n "$baks" ]]; then
   echo "== Leftover .bak files (diff each against the repo file, port anything missing, then delete) =="
   printf '%s\n' "$baks" | sed 's/^/  /'

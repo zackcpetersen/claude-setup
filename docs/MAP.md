@@ -150,7 +150,7 @@ One line each, from the file's own description. Uses and calls come from the nam
 | Name | How the assistant talks (chat only) |
 |---|---|
 | Direct | Answer first, plain english, steps over paragraphs, no hedging or fluff |
-| ELI5 | Explain like I'm 5 - very simple words, a little context first, one idea at a time |
+| ELI5 | Explain like I'm 5 - very simple words, the answer first, one idea at a time |
 | Momentum | Direct style plus progress tracking, a concrete next action when one is yours, and real time ... |
 | Product | Lead engineer to product owner - outcome, who it affects, business impact, risk and date first, in ... |
 | TLDR | Extreme brevity - 1-3 sentences by default, expands only on request |
@@ -206,7 +206,7 @@ One line each, from the file's own description. Uses and calls come from the nam
 | Item | Bytes | Lint budget |
 |---|---|---|
 | user rules file (starter `claude-md/CLAUDE.md.template`) | 13282 | Session budget |
-| active output style (largest: `output-styles/product.md`) | 4641 | Session budget |
+| active output style (largest: `output-styles/product.md`) | 4713 | Session budget |
 | largest memory index (machine only) | - | Session budget; Index budget 25000 |
 | `model-discipline` session-start text (`session-rules.md`) | 1835 | - |
 | skill and command descriptions (the listing) | 3320 | - |

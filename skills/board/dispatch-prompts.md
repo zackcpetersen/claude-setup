@@ -365,7 +365,7 @@ Product mode is {{product_mode}}. When it is `on`, a finding only the user can s
 ```
 You are finalizing ticket {{ticket}} in the worktree at {{worktree_path}} (repo {{repo}}, branch {{ticket}}). Use `cd {{worktree_path}} && ...` for every command.
 
-Committing and pushing exactly these files is approved: {{approved_files}} (by the user's ship-it, or by the ship-it standing yes after a clean review and passing tests). That approval covers the commit and the push only. Do not stage lock files, .gitignore, or worktree setup noise (CLAUDE.md, AGENTS.md, .claude/ changes).
+Committing and pushing exactly these files is approved: {{approved_files}} (by the user's ship-it, or by the ship-it standing yes when its conditions hold). That approval covers the commit and the push only. Do not stage lock files, .gitignore, or worktree setup noise (CLAUDE.md, AGENTS.md, .claude/ changes).
 
 Run `/pr --review-effort medium`. It commits with the CLAUDE.md commit format, pushes, opens the PR from the repo template, runs the background self code review, and watches CI. Never merge and never start a `~/bin/wait-for` wait or ask about one; the master session starts the wait (the user's ship-it choice or the watch config's standing rule) and merges only through the `watch` skill, with the user's per-PR approval or its Standing merge check. If the self review or CI produces fixes, do NOT apply them and do NOT invoke `/babysit-pr`: report the combined list (CI failures grouped by cause, review findings with file and line, review-bot comments) and stop. The master session dispatches the fix pass under the ship-it approval (the user's, or the standing yes).
 

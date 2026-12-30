@@ -17,7 +17,7 @@ One place to see all active work. State lives in a Notion database with one row 
 | `/board resume <key>` | Restart a stream from its registry row after a session restart | start.md |
 | `/board status [<key>]` | Stage of one or all streams, from files first, agents second | start.md |
 | `/board access` | Run the morning access check alone and list what still needs the user | SKILL.md |
-| `/board wrap` | End of day: verify today's drafts went out, clean merged worktrees and branches, stop strays and the Slack poll, list temporary permission rules, write the handoff, ask for `/clear`; pickup checks after any `/clear` | wrap.md |
+| `/board wrap` | End of day: verify today's drafts went out, clean merged worktrees and branches, stop for the night what the `watch` skill's Overnight section says, list temporary permission rules, write the handoff, ask for `/clear`; pickup checks after any `/clear` | wrap.md |
 | `/board tidy` | Run the `tidy` skill's weekly mode now | SKILL.md |
 | `/board standup` | Refresh the standup from today's events, no gather | standup.md |
 | `/board done <text>` / `/board defer <text>` | Tick or move one line on Your view. `done oncall: <text>` appends `- [x] oncall: <text>` to Done today, which the next standup puts under Oncall | SKILL.md |
@@ -32,7 +32,7 @@ Its optional `#### Standing yeses` lines (`Ship-it standing yes`, `Plan auto-sta
 
 If the section or the Notion page line is missing, stop with: "Add ~/.claude/config/board.md (copy config/board.example.md from claude-setup) and set the board page."
 
-The watch steps below (the Slack poll and `wait-for pr`) run only when `~/.claude/config/watch.md` exists (or, on older installs, a `### Watches` section in `~/.claude/CLAUDE.md`); without it, skip them. The Slack poll (`~/bin/wait-for slack`, see the `watch` skill) runs only when that section says `Slack poll: on`. Start it at rollover and again whenever the session resumes after `/clear`, if it is not already running.
+The watch steps below (the Slack poll and `wait-for pr`) run only when `~/.claude/config/watch.md` exists (or, on older installs, a `### Watches` section in `~/.claude/CLAUDE.md`); without it, skip them. The Slack poll (`~/bin/wait-for slack`, see the `watch` skill) runs only when that section says `Slack poll: on`. Start it at rollover and again whenever the session resumes after a mid-day `/clear`, if it is not already running. Rollover also restarts the other waits the last wrap stopped (rollover.md).
 
 Notion setup (schema columns, any empty page works) runs in the rollover writer (writer.md); its data source url comes back as the Session state block's `Data source:` line.
 
