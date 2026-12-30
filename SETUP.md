@@ -15,7 +15,7 @@ Everything in this repo is generic - nothing references a specific company, repo
 | `skills/reviewing-prs/` | `reviewing-prs` skill - the review rules both `review-pr` and `pr` read first | `~/.claude/skills/` (symlink) |
 | `skills/review-pr/` | `review-pr` skill - review a teammate's PR, approve or comment with per-comment approval | `~/.claude/skills/` (symlink) |
 | `skills/daily-auth/` | `daily-auth` skill - check and fix every login the day needs, from `~/.claude/auth-checks.json` | `~/.claude/skills/` (symlink) |
-| `skills/sync-repos/` | `sync-repos` skill - fast-forward every repo in `~/.claude/sync-repos.json` to `origin/main` | `~/.claude/skills/` (symlink) |
+| `skills/sync-repos/` | `sync-repos` skill - fast-forward every repo in `~/.claude/sync-repos.json` to its default branch on origin | `~/.claude/skills/` (symlink) |
 | `skills/project-status/` | `project-status` skill - a one-screen project status page (one "Do this first" card, up next, running without you, wins today, parked, project rings) built from a data file and published as a private Artifact | `~/.claude/skills/` (symlink) |
 | `skills/watch/` | `watch` skill - background waits on PRs, deploys and Dagster runs that wake the session once, plus a cheap 5-minute Slack poll that wakes the session only when you are messaged | `~/.claude/skills/` (symlink) |
 | `skills/meeting-capture/` | `meeting-capture` skill - turn one recorded meeting into tracked board items, memory and a short notes file | `~/.claude/skills/` (symlink) |
@@ -114,6 +114,22 @@ The manual equivalent, and what `update.sh` does under the hood:
 Newest first. Only entries that need a manual step; delete entries older
 than 6 months.
 
+- 2026-12-30: The board's standup has one format, replacing the
+  short, detailed and layered styles of the 12-21 and 12-28 entries
+  below: grouped by customer or business outcome, up to 2 pieces per
+  group with ticket and PR links and a Context toggle, the rest under
+  Also. The `Standup style` line in `~/.claude/config/board.md` is now
+  ignored, so an old value does no harm; delete it when convenient.
+  Optional: add `- Standup never name: <keys or PRs>` there for work
+  that must never appear. The merge standing yes also needs every
+  review thread answered and no changes requested. Per machine: run
+  ./update.sh, then reinstall model-discipline (version 1.2.6, the
+  update.sh output has the command) and restart. Optional: copy the
+  changed template lines (plain English yields to a repo's own style
+  rules for code comments and engineering docs, Interview me is for the
+  main session, the standing default covers every reversible question)
+  into `~/.claude/CLAUDE.md`.
+
 - 2026-12-30: Product mode, an experiment (review 2027-01-06). The
   session acts as your lead engineer and talks to you as product owner;
   see README, Product mode. New output styles ELI5 and Product. Per
@@ -132,7 +148,7 @@ than 6 months.
   always get the ship-it ask. Per machine: copy the changed lines from
   `claude-md/CLAUDE.md.template` into `~/.claude/CLAUDE.md`.
 
-- 2026-12-28: The board's standup has a third style, `layered`: one
+- 2026-12-28: Replaced by the 2026-12-30 standup entry. The board's standup has a third style, `layered`: one
   item per project, each a bold line to say aloud plus a folded Context
   toggle (the bigger project, why, what it affects, what is next), taken
   from a new `## Context card` at the top of each project page. Missing
@@ -152,7 +168,7 @@ than 6 months.
   skill's own steps ask for, and says what an empty CI/CD Policy means;
   copy those lines into `~/.claude/CLAUDE.md` if yours differ.
 
-- 2026-12-21: The board's standup is shorter by default: about four
+- 2026-12-21: Replaced by the 2026-12-30 standup entry. The board's standup is shorter by default: about four
   plain bullets for Yesterday and four for Today, related work combined
   by theme, no ticket keys or PR links, and one Waiting on line that
   names people and blockers. Nothing to do per machine. To keep the
@@ -472,7 +488,7 @@ Notes:
 
 - **Remove any hand-pasted `Agent|Task` entry from `hooks.PreToolUse` in `~/.claude/settings.json`.** Earlier versions of this file told you to wire the guard in by hand. A plugin hook and an identical settings.json hook both fire, so leaving the old entry runs the guard twice.
 - `CLAUDE_EXPENSIVE_MODEL_PREFIX` sets which session model the guard polices. Default `claude-fable`; set it to `claude-opus` if opus is your top tier.
-- **The session model is a user-settings value; no plugin can set it.** If you want the top model by default, put `"model": "claude-fable-5-1[1m]"` in `~/.claude/settings.json` yourself.
+- **The session model is a user-settings value; no plugin can set it.** If you want the top model by default, put `"model": "claude-fable-5-2[1m]"` in `~/.claude/settings.json` yourself.
 - Both the local-path and GitHub registrations use the marketplace name `claude-setup`, so run `/plugin marketplace remove claude-setup` before switching between them.
 - Installed plugins are cached copies under `~/.claude/plugins/cache/`, not live links. After editing the guard, run `/plugin marketplace update claude-setup`, then uninstall and reinstall (`/plugin uninstall model-discipline@claude-setup`, `/plugin install model-discipline@claude-setup`) - `plugin update` and a bare `install` are no-ops while the version in `plugin.json` is unchanged. Or run `claude --plugin-dir ~/Projects/claude-setup/plugins/model-discipline` while you iterate. `update.sh` reports when the cache has drifted.
 
