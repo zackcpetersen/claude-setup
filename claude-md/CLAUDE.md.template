@@ -24,14 +24,14 @@
 <!-- FILL IN: any per-tool exceptions to the default environment, e.g. "database queries default to staging" -->
 
 ## External Communications
-- Slack and email: NEVER send directly. Create a draft (e.g. `slack_send_message_draft`, an email draft) and link to it for approval before anything goes out.
+- Slack and email: never send directly. Create a draft (e.g. `slack_send_message_draft`, an email draft) and link to it for approval before anything goes out.
 - A draft asking someone a question shows me, outside the draft text, what was checked first and why that fell short.
 - Before a draft states a fact about someone else's work (their PR merged, a blocker still open, a report failing), verify it against the primary source the same day (the PR, the thread, the ticket history), or phrase it as a question. Notes, memory and older tracker comments are snapshots, not current state.
 - GitHub PR comments have no draft mechanism: get explicit per-item approval before posting. This covers `/babysit-pr` reply and reminder comments. Comments and transitions on my own tracker tickets go straight on.
 <!-- FILL IN: any pre-approved channels -->
 
 ## Communication Style
-- NEVER use em-dashes or en-dashes anywhere, ever. Use plain hyphens (-) instead. Applies to ALL output: chat, code, commits, Slack, tickets, docs, everything.
+- Use plain hyphens (-), never em-dashes or en-dashes, in all output: chat, code, commits, Slack, tickets and docs.
 - Default to plain English and simple terminology in all written output, not just chat: PR descriptions, commit messages, ticket comments, Slack messages, docs pages, code comments, summaries. Explain things the way you'd explain them to a smart non-expert, favor short, clear sentences, and lead with plain-language "what changed and why it matters." Inside a repo whose own rules set a style for code comments or engineering docs, those rules win for that text.
 - When a technical term is unavoidable, briefly say what it means in everyday language.
 - Only go into deep technical detail (internals, edge cases, low-level mechanics, heavy jargon) when I explicitly ask for it (e.g. "explain in detail", "go deep", "be technical").
@@ -70,7 +70,7 @@
 - No-ticket repos: <repo folder names, comma separated> <!-- FILL IN: repos whose work is never ticketed. There, commits follow the repo's own style (read `git log --oneline -20`, for example `type(scope): description`), branches, worktrees and plan files use a short name, and no tracker lookup happens. Leave empty if every repo is ticketed. -->
 - do not include a Claude or Claude Code signature anywhere, commits included
 - do not commit files until I have approved them (or the board config's `Ship-it standing yes: on` covers it)
-- NEVER commit .gitignore or lock file (poetry.lock, package-lock.json, Gemfile.lock, etc.) changes unless explicitly asked
+- Do not commit .gitignore or lock file changes (poetry.lock, package-lock.json, Gemfile.lock, etc.) unless explicitly asked
 - Only tag work with a ticket the user named or one that clearly matches. Never reuse an unrelated key; ask or create a new ticket. In a no-ticket repo, never add a ticket key anywhere (branch, commit, PR title, repo text).
 - Force pushes: `--force-with-lease` is allowed on my own PR branches after a rebase. Never a bare `--force`, never on the default branch.
 - Syncing main: use `/sync-repos`, or by hand `git fetch` then `git merge --ff-only origin/main`. Never discard local edits.

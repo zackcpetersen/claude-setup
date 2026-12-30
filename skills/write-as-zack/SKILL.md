@@ -89,7 +89,7 @@ These stand on their own. They are the complete rule set when no live page or co
 
 ## Pressure traps (observed failures)
 
-- "Make it more enthusiastic" does NOT mean superlatives or exclamation marks. Enthusiasm in Zack's voice = momentum and earned encouragement ("This one's been a long time coming - it's live."), not "Excited to see this land, huge step forward!"
+- "Make it more enthusiastic" does not mean superlatives or exclamation marks. Enthusiasm in Zack's voice = momentum and earned encouragement ("This one's been a long time coming - it's live."), not "Excited to see this land, huge step forward!"
 - "Just dash something off quickly" still gets the voice. Default is short; only the named exceptions get longer.
 
 ## Before drafting a question to someone

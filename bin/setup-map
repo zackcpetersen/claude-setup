@@ -212,7 +212,7 @@ def config_reads(item, configs):
 
 def ref_patterns(name):
     n = re.escape(name)
-    return re.compile(r"`/?" + n + r"`|(?<![\w/~.-])/" + n + r"\b(?![-.])|\b" + n + r"`? (?:skill|command)\b|skills/" + n + r"/")
+    return re.compile(r"`/?" + n + r"`|(?<![\w/~.-])/" + n + r"\b(?![-.])|(?<![\w-])" + n + r"`? (?:skill|command)\b|skills/" + n + r"/")
 
 
 def references(repo, items):

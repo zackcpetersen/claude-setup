@@ -173,6 +173,15 @@ class Local(FakeRepo):
         self.assertEqual([(r["name"], r["layer"]) for r in rows], [("deploy.md", "local override")])
 
 
+class RefPatterns(unittest.TestCase):
+    def test_hyphenated_name_is_not_a_mention_of_its_tail(self):
+        pr = M.ref_patterns("pr")
+        self.assertIsNone(pr.search("the `review-pr` skill"))
+        self.assertIsNone(pr.search("the review-pr skill"))
+        self.assertIsNotNone(pr.search("the pr command"))
+        self.assertIsNotNone(pr.search("the `pr` skill"))
+
+
 class RealRepo(unittest.TestCase):
     def test_committed_map_is_current(self):
         self.assertEqual(M.check(REPO), [])

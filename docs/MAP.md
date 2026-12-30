@@ -111,6 +111,7 @@ flowchart LR
     n_tidy --> n_bin_setup_lint
     n_tidy --> n_bin_tidy
     n_tidy --> n_setup_audit
+    n_watch --> n_review_pr
 ```
 
 Shared helpers, used by more than 2 of the boxes above: `ask-log`, `board-event`, `pr-precheck`, `wait-for`.
@@ -133,7 +134,7 @@ One line each, from the file's own description. Uses and calls come from the nam
 | `sync-repos` | Use when the user asks to sync, update or pull main across their repos, to catch local checkouts up ... | `sync-repos.json` | - | - |
 | `tech-doc-gate` | Required for every new document before it is shared, moved to a shared library or called ready. Use ... | - | - | - |
 | `tidy` | Use when the user asks to clean up, tidy, prune or archive leftovers (branches, worktrees, agents ... | `board.md`, `tidy.md`, `watch.md` | `board`, `setup-audit` | `ask-log`, `setup-lint`, `tidy` |
-| `watch` | Use when the user asks to watch, wait for or follow up on something (a reply, a PR, a deploy, a ... | `board.md`, `watch.md` | `board` | `ask-log`, `board-event`, `wait-for` |
+| `watch` | Use when the user asks to watch, wait for or follow up on something (a reply, a PR, a deploy, a ... | `board.md`, `watch.md` | `board`, `review-pr` | `ask-log`, `board-event`, `wait-for` |
 | `write-as-zack` | Use when writing anything in the user's voice or on his behalf - Slack messages, emails ... | `writing-voice.md` | `reviewing-prs`, `tech-doc-gate` | - |
 
 ### Commands
@@ -205,7 +206,7 @@ One line each, from the file's own description. Uses and calls come from the nam
 
 | Item | Bytes | Lint budget |
 |---|---|---|
-| user rules file (starter `claude-md/CLAUDE.md.template`) | 13282 | Session budget |
+| user rules file (starter `claude-md/CLAUDE.md.template`) | 13239 | Session budget |
 | active output style (largest: `output-styles/product.md`) | 4713 | Session budget |
 | largest memory index (machine only) | - | Session budget; Index budget 25000 |
 | `model-discipline` session-start text (`session-rules.md`) | 1835 | - |
