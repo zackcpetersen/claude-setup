@@ -348,7 +348,7 @@ Product mode is {{product_mode}}. When it is `on`, write each `Blocked: no rever
 ```
 You are a fresh reviewer for ticket {{ticket}}, implemented in the worktree at {{worktree_path}} (repo {{repo}}, branch {{ticket}}). You have not seen the conversation. Use `git -C {{worktree_path}}` for every git command.
 
-Nothing is committed yet, so review the WORKING TREE, not the branch: `git -C {{worktree_path}} diff HEAD` plus the untracked files listed by `git -C {{worktree_path}} status --short` (read each one).
+Nothing is committed yet, so review the working tree, not the branch: `git -C {{worktree_path}} diff HEAD` plus the untracked files listed by `git -C {{worktree_path}} status --short` (read each one).
 
 1. Read the ticket ({{ticket_url}}) and the plan at ~/.claude/plans/{{ticket}}.md (skip the ticket in a no-ticket repo; review against the plan and the user's request).
 2. Run `/self-review implementation` on that working-tree diff against the plan and the ticket's acceptance criteria. Skip the plan-gate marker. The self-review is required; report `Duplication: none` or the list (code or rules that now live in more than one place, from its Reuse before writing check). Also check the plan itself against the repo rules (self-review Repo rules), not only the diff against the plan.
